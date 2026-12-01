@@ -8,7 +8,7 @@ Free accessible VRChat communication companion by **Ksyusha (Ксюша)**. Choo
 
 ## Downloads — 2.0.0
 
-Stable files become available when all builds pass. Until then use the tested [beta build 25](https://github.com/y2kbeatzz-dot/VelaVoice/releases/tag/v2.0.0-beta.25).
+The official stable release is available for all six editions. [Release notes](https://github.com/y2kbeatzz-dot/VelaVoice/releases/tag/v2.0.0).
 
 - [macOS](https://github.com/y2kbeatzz-dot/VelaVoice/releases/download/v2.0.0/VelaVoice-2.0.0-arm64.dmg) — Apple Silicon · DMG
 - [Windows](https://github.com/y2kbeatzz-dot/VelaVoice/releases/download/v2.0.0/VelaVoice.Setup.2.0.0.exe) — Desktop installer · EXE
