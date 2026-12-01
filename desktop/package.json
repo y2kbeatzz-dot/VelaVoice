@@ -1,6 +1,6 @@
 {
   "name": "velavoice",
-  "version": "2.0.0-beta.1",
+  "version": "2.0.0-beta.3",
   "description": "Accessible VRChat OSC companion",
   "author": "Ksyusha",
   "main": "main.cjs",
@@ -24,7 +24,7 @@
           ]
         }
       ],
-      "identity": null
+      "identity": "-"
     },
     "win": {
       "target": "nsis"
