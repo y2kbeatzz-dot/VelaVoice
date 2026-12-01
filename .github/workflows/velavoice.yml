@@ -104,8 +104,13 @@ jobs:
         run: |
           set -euo pipefail
           tag="v2.0.0"
+          # Electron Builder uses spaces in the local Windows installer name.
+          if [ -f "packages/VelaVoice Setup 2.0.0.exe" ]; then
+            mv "packages/VelaVoice Setup 2.0.0.exe" "packages/VelaVoice.Setup.2.0.0.exe"
+          fi
+          ls -lh packages
           for asset in VelaVoice-2.0.0-arm64.dmg VelaVoice.Setup.2.0.0.exe VelaVoice-2.0.0.AppImage VelaVoice-2.0.0.ipa VelaVoice-Android-2.0.0.apk VelaVoice-Quest-2.0.0.apk; do
-            test -s "packages/$asset"
+            test -s "packages/$asset" || { echo "::error::Missing release asset: $asset"; exit 1; }
           done
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Stable release already exists; bump version for future releases."
