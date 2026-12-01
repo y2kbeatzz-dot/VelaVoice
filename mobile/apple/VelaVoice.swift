@@ -57,7 +57,10 @@ final class VoiceDiscovery: NSObject, ObservableObject, NetServiceBrowserDelegat
  var body: some Scene { WindowGroup { ContentView() } }
 }
 struct ContentView: View {
- let emerald = Color(red:0.03,green:0.46,blue:0.33)
+ @Environment(\.colorScheme) private var colorScheme
+ @AppStorage("appearance") private var appearance = "system"
+ var emerald: Color { colorScheme == .dark ? Color(red:0.32,green:0.78,blue:0.59) : Color(red:0.03,green:0.46,blue:0.33) }
+ var solidEmerald: Color { Color(red:0.03,green:0.46,blue:0.33) }
  @Environment(\.accessibilityReduceMotion) var reduceMotion
  @State private var editing = false
  @State private var showCreator = false
@@ -92,7 +95,7 @@ struct ContentView: View {
    ScrollView {
     VStack(alignment:.leading,spacing:18) {
      VStack(alignment:.leading,spacing:4) {
-      HStack(spacing:12) { Image(systemName:"bubble.left.and.bubble.right.fill").font(.title2).foregroundStyle(.white).frame(width:48,height:48).background(emerald,in:RoundedRectangle(cornerRadius:16)); VStack(alignment:.leading,spacing:2) { Text("Your words, your way.").font(.title2.bold()); Text("Communication companion").font(.caption).foregroundStyle(.secondary) } }
+      HStack(spacing:12) { Image(systemName:"bubble.left.and.bubble.right.fill").font(.title2).foregroundStyle(.white).frame(width:48,height:48).background(solidEmerald,in:RoundedRectangle(cornerRadius:16)); VStack(alignment:.leading,spacing:2) { Text("Your words, your way.").font(.title2.bold()); Text("Communication companion").font(.caption).foregroundStyle(.secondary) } }
       
      }.frame(maxWidth:.infinity,alignment:.leading)
      VStack(alignment:.leading,spacing:12) {
@@ -106,7 +109,7 @@ struct ContentView: View {
       Button { discovery.start() } label: {
        HStack { if discovery.scanning { ProgressView().tint(.white) } else { Image(systemName:"wifi") }; Text(discovery.scanning ? "Searching…" : (questTarget ? "Find Quest / VRChat on Wi-Fi" : "Find VRChat on Wi-Fi")); Spacer() }
         .frame(maxWidth:.infinity,minHeight:44)
-      }.buttonStyle(.borderedProminent).disabled(discovery.scanning)
+      }.buttonStyle(.borderedProminent).tint(solidEmerald).disabled(discovery.scanning)
       if !discovery.detail.isEmpty { Text(discovery.detail).font(.caption).foregroundStyle(.secondary) }
       ForEach(discovery.devices) { device in
        Button { host = device.host; port = "9000"; status = "Device selected. Send a phrase to test."; discovery.stop() } label: {
@@ -129,7 +132,7 @@ struct ContentView: View {
         } label: {
          VStack(alignment:.leading,spacing:12) { Image(systemName: editing ? "minus.circle" : "arrow.up.right").font(.caption.bold()).foregroundStyle(emerald).padding(8).background(.thinMaterial,in:RoundedRectangle(cornerRadius:9)).accessibilityHidden(true); Text(phrase).font(.body.weight(.semibold)).fixedSize(horizontal:false,vertical:true) }
           .frame(maxWidth:.infinity,minHeight:80,alignment:.leading).padding(14)
-          .foregroundStyle(.primary).background(tileColors[index % tileColors.count].opacity(0.15),in:RoundedRectangle(cornerRadius:20))
+          .foregroundStyle(.primary).background(tileColors[index % tileColors.count].opacity(colorScheme == .dark ? 0.27 : 0.15),in:RoundedRectangle(cornerRadius:20))
         }.buttonStyle(.plain).accessibilityLabel(editing ? "Remove "+phrase : phrase)
        }
       }
@@ -137,24 +140,25 @@ struct ContentView: View {
      VStack(alignment:.leading,spacing:12) {
       HStack { Text("Say something else").font(.title3.bold()); Spacer(); Text("\(message.count) / 144").font(.caption).foregroundStyle(.secondary) }
       TextField("What would you like to say?",text:$message,axis:.vertical).lineLimit(3...6).padding(12).background(.background,in:RoundedRectangle(cornerRadius:12))
-      Button { send(message) } label: { Text("Send to VRChat").frame(maxWidth:.infinity,minHeight:44) }.buttonStyle(.borderedProminent)
+      Button { send(message) } label: { Text("Send to VRChat").frame(maxWidth:.infinity,minHeight:44) }.buttonStyle(.borderedProminent).tint(solidEmerald)
       Button("Save as phrase"){let p=message.trimmingCharacters(in:.whitespacesAndNewlines); if !p.isEmpty && !p.contains("|") && p.count <= 144 && !saved.split(separator:"|").contains(Substring(p)) {saved += "|" + p;status="Phrase saved."}}
       if !status.isEmpty { Text(status).font(.subheadline).foregroundStyle(.secondary) }
      }.padding(18).background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
+     Picker("Appearance", selection: $appearance) { Text("System").tag("system"); Text("Light").tag("light"); Text("Dark").tag("dark") }.pickerStyle(.segmented).padding(18).background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
      Button { showCreator = true } label: {
       HStack(spacing:14) { Image(systemName:"person.crop.circle.fill").font(.largeTitle).foregroundStyle(emerald); VStack(alignment:.leading) { Text("Meet the creator").font(.headline); Text("Ksyusha (Ксюша)").font(.subheadline).foregroundStyle(.secondary) }; Spacer(); Image(systemName:"chevron.right") }
       .padding(18).background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
      }.buttonStyle(.plain)
     }.padding()
    }.background(LinearGradient(colors:[emerald.opacity(0.14),Color.clear],startPoint:.topLeading,endPoint:.bottomTrailing)).navigationTitle("VelaVoice").navigationBarTitleDisplayMode(.inline)
-  }.tint(emerald).onDisappear { discovery.stop() }
+  }.preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil).tint(emerald).onDisappear { discovery.stop() }
   .sheet(isPresented:$showCreator) { NavigationStack { ScrollView { VStack(alignment:.leading,spacing:20) {
-    Image(systemName:"bubble.left.and.bubble.right.fill").font(.system(size:54)).foregroundStyle(.white).frame(width:96,height:96).background(emerald,in:RoundedRectangle(cornerRadius:28))
+    Image(systemName:"bubble.left.and.bubble.right.fill").font(.system(size:54)).foregroundStyle(.white).frame(width:96,height:96).background(solidEmerald,in:RoundedRectangle(cornerRadius:28))
     Text("Ksyusha (Ксюша)").font(.largeTitle.bold())
     Text("Creator & developer").font(.headline).foregroundStyle(emerald)
     Text("Your words, your way. VelaVoice is an independent accessibility companion for VRChat.").font(.body)
-    Link(destination:URL(string:"https://github.com/y2kbeatzz-dot/crystaltalk")!) { Label("Project on GitHub",systemImage:"arrow.up.right.square").frame(maxWidth:.infinity,minHeight:44) }.buttonStyle(.borderedProminent)
-    Text("Version 2.0.0 beta 4 · iOS / iPadOS").font(.footnote).foregroundStyle(.secondary)
+    Link(destination:URL(string:"https://github.com/y2kbeatzz-dot/VelaVoice")!) { Label("Project on GitHub",systemImage:"arrow.up.right.square").frame(maxWidth:.infinity,minHeight:44) }.buttonStyle(.borderedProminent).tint(solidEmerald)
+    Text("Version 2.0.0 · iOS / iPadOS").font(.footnote).foregroundStyle(.secondary)
    }.frame(maxWidth:500,alignment:.leading).padding(24) }.navigationTitle("About VelaVoice").toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done"){showCreator=false} } } }.tint(emerald) }
  }
 }

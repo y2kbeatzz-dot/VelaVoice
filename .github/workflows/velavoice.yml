@@ -1,11 +1,15 @@
-name: VelaVoice all-platform beta
+name: VelaVoice all-platform release
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths:
       - 'desktop/**'
       - 'mobile/**'
       - '.github/workflows/velavoice.yml'
+concurrency:
+  group: velavoice-release
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
@@ -53,14 +57,14 @@ jobs:
           gradle-version: '8.9'
       - run: gradle -p mobile/android assemblePhoneDebug assembleQuestDebug
       - run: |
-          cp mobile/android/app/build/outputs/apk/phone/debug/app-phone-debug.apk VelaVoice-Android-2.0.0-beta.4.apk
-          cp mobile/android/app/build/outputs/apk/quest/debug/app-quest-debug.apk VelaVoice-Quest-2.0.0-beta.4.apk
+          cp mobile/android/app/build/outputs/apk/phone/debug/app-phone-debug.apk VelaVoice-Android-2.0.0.apk
+          cp mobile/android/app/build/outputs/apk/quest/debug/app-quest-debug.apk VelaVoice-Quest-2.0.0.apk
       - uses: actions/upload-artifact@v4
         with:
           name: VelaVoice-Android
           path: |
-            VelaVoice-Android-2.0.0-beta.4.apk
-            VelaVoice-Quest-2.0.0-beta.4.apk
+            VelaVoice-Android-2.0.0.apk
+            VelaVoice-Quest-2.0.0.apk
           if-no-files-found: error
   ios:
     runs-on: macos-15
@@ -75,11 +79,11 @@ jobs:
           node desktop/generate-icons.cjs ios Payload/VelaVoice.app
           chmod +x Payload/VelaVoice.app/VelaVoice
           plutil -lint Payload/VelaVoice.app/Info.plist
-          zip -qr VelaVoice-2.0.0-beta.4.ipa Payload
+          zip -qr VelaVoice-2.0.0.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
           name: VelaVoice-iOS
-          path: VelaVoice-2.0.0-beta.4.ipa
+          path: VelaVoice-2.0.0.ipa
           if-no-files-found: error
   release:
     if: github.ref == 'refs/heads/main'
@@ -94,9 +98,25 @@ jobs:
           pattern: VelaVoice-*
           merge-multiple: true
           path: packages
-      - name: Publish all-platform prerelease
+      - name: Publish stable release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="v2.0.0-beta.${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" packages/* --target "$GITHUB_SHA" --prerelease --title "VelaVoice 2.0.0 beta 4 (build ${GITHUB_RUN_NUMBER})" --notes "Desktop and mobile preview, including experimental Quest 2D companion; headset and phone-to-Quest testing pending. macOS ad-hoc signed, not notarized; Windows unsigned; Android debug-signed; iOS unsigned and requires sideload signing. Device testing pending. Existing CrystalTalk mobile release remains separate."
+          set -euo pipefail
+          tag="v2.0.0"
+          for asset in VelaVoice-2.0.0-arm64.dmg VelaVoice.Setup.2.0.0.exe VelaVoice-2.0.0.AppImage VelaVoice-2.0.0.ipa VelaVoice-Android-2.0.0.apk VelaVoice-Quest-2.0.0.apk; do
+            test -s "packages/$asset"
+          done
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Stable release already exists; bump version for future releases."
+            exit 0
+          fi
+          gh release create "$tag" packages/* --target "$GITHUB_SHA" --latest --title "VelaVoice 2.0.0" --notes "First stable VelaVoice 2.0 release, based on user-tested beta 4 build 25. Includes adaptive light/dark appearance, custom phrase board, OSCQuery Wi-Fi discovery, phone Quest target mode and six platform packages. Quest 2D companion is experimental; real-device testing remains incomplete. macOS ad-hoc signed, not notarized; Windows unsigned; Android and Quest debug-signed; iOS unsigned and requires sideload signing."
+          gh release view "$tag" --json isDraft,isPrerelease,assets | jq -e '(.isDraft|not) and (.isPrerelease|not) and (.assets|length >= 6)' >/dev/null
+          # Remove obsolete release entries only after the stable assets exist. Retain Git tags and source history.
+          gh release list --limit 100 --json tagName --jq '.[].tagName' | while IFS= read -r old; do
+            case "$old" in
+              v2.0.0-beta.25) echo "Retaining tested beta as a rollback until the new theme is device-tested." ;;
+              v2.0.0-beta.*|launch) gh release delete "$old" --yes ;;
+            esac
+          done

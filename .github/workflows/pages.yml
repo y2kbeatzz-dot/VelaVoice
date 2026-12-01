@@ -1,4 +1,4 @@
-name: Deploy CrystalTalk website to GitHub Pages
+name: Deploy VelaVoice website to GitHub Pages
 
 on:
   push:
@@ -42,7 +42,7 @@ jobs:
           PY
           file dist/crystaltalk-share-v4.jpg
           test -s dist/crystaltalk-share-v4.jpg
-      - name: Upload CrystalTalk site
+      - name: Upload VelaVoice site
         uses: actions/upload-pages-artifact@v4
         with:
           path: dist
