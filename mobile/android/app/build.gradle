@@ -1,4 +1,10 @@
 plugins { id 'com.android.application' version '8.7.3' }
 android { namespace 'io.github.y2kbeatzz.velavoice'; compileSdk 35
  defaultConfig { applicationId 'io.github.y2kbeatzz.velavoice'; minSdk 26; targetSdk 35; versionCode 3; versionName '2.0.0-beta.3' }
+ buildFeatures { buildConfig true }
+ flavorDimensions 'edition'
+ productFlavors {
+  phone { dimension 'edition'; manifestPlaceholders = [appLabel: 'VelaVoice']; buildConfigField 'boolean', 'QUEST_EDITION', 'false' }
+  quest { dimension 'edition'; applicationIdSuffix '.quest'; manifestPlaceholders = [appLabel: 'VelaVoice Quest']; buildConfigField 'boolean', 'QUEST_EDITION', 'true' }
+ }
 }
