@@ -1,0 +1,1 @@
+const {contextBridge,ipcRenderer}=require('electron');contextBridge.exposeInMainWorld('crystal',{send:(host,port,text)=>ipcRenderer.invoke('send',host,port,text)});
