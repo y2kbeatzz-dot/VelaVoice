@@ -1,9 +1,10 @@
-name: VelaVoice desktop beta
+name: VelaVoice all-platform beta
 on:
   workflow_dispatch:
   push:
     paths:
       - 'desktop/**'
+      - 'mobile/**'
       - '.github/workflows/velavoice.yml'
 permissions:
   contents: read
@@ -36,9 +37,47 @@ jobs:
             desktop/out/*.exe
             desktop/out/*.AppImage
           if-no-files-found: error
+  android:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - run: gradle -p mobile/android assembleDebug
+      - run: cp mobile/android/app/build/outputs/apk/debug/app-debug.apk VelaVoice-2.0.0-beta.3.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VelaVoice-Android
+          path: VelaVoice-2.0.0-beta.3.apk
+          if-no-files-found: error
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and package unsigned iOS app
+        run: |
+          mkdir -p Payload/VelaVoice.app
+          sdk=$(xcrun --sdk iphoneos --show-sdk-path)
+          xcrun --sdk iphoneos swiftc -swift-version 5 -parse-as-library -target arm64-apple-ios17.0 -sdk "$sdk" mobile/apple/VelaVoice.swift -o Payload/VelaVoice.app/VelaVoice
+          cp mobile/apple/Info.plist Payload/VelaVoice.app/Info.plist
+          chmod +x Payload/VelaVoice.app/VelaVoice
+          plutil -lint Payload/VelaVoice.app/Info.plist
+          zip -qr VelaVoice-2.0.0-beta.3.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VelaVoice-iOS
+          path: VelaVoice-2.0.0-beta.3.ipa
+          if-no-files-found: error
   release:
     if: github.ref == 'refs/heads/main'
-    needs: build
+    needs: [build, android, ios]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -49,9 +88,9 @@ jobs:
           pattern: VelaVoice-*
           merge-multiple: true
           path: packages
-      - name: Publish desktop prerelease
+      - name: Publish all-platform prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="v2.0.0-beta.${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" packages/* --target "$GITHUB_SHA" --prerelease --title "VelaVoice desktop beta ${GITHUB_RUN_NUMBER}" --notes "Unsigned desktop preview for macOS Apple Silicon, Windows and Linux. Device testing pending. Existing CrystalTalk mobile release remains separate."
+          gh release create "$tag" packages/* --target "$GITHUB_SHA" --prerelease --title "VelaVoice 2.0.0 beta 3 (build ${GITHUB_RUN_NUMBER})" --notes "Desktop and mobile preview. macOS ad-hoc signed, not notarized; Windows unsigned; Android debug-signed; iOS unsigned and requires sideload signing. Device testing pending. Existing CrystalTalk mobile release remains separate."
