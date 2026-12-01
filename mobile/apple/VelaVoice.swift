@@ -60,6 +60,11 @@ struct ContentView: View {
  let emerald = Color(red:0.03,green:0.46,blue:0.33)
  @Environment(\.accessibilityReduceMotion) var reduceMotion
  @State private var editing = false
+ @State private var showCreator = false
+ @AppStorage("questTarget") private var questTarget = false
+ @AppStorage("questHost") private var questHost = ""
+ @AppStorage("pcHost") private var pcHost = ""
+ func selectTarget(_ quest: Bool) { guard quest != questTarget else { return }; if questTarget { questHost = host } else { pcHost = host }; discovery.stop(); discovery.devices = []; discovery.detail = ""; questTarget = quest; host = quest ? questHost : pcHost; port = "9000"; status = "" }
  @StateObject private var discovery = VoiceDiscovery()
  let tileColors: [Color] = [.green,.blue,.orange,.purple]
  var phrases: [String] { saved.split(separator:"|").map(String.init) }
@@ -91,6 +96,28 @@ struct ContentView: View {
       
      }.frame(maxWidth:.infinity,alignment:.leading)
      VStack(alignment:.leading,spacing:12) {
+      Label("Connect to VRChat",systemImage:"wifi").font(.headline)
+      Picker("Connection target", selection: Binding(get: { questTarget }, set: { selectTarget($0) })) {
+       Text("PC / PCVR").tag(false)
+       Text("Meta Quest").tag(true)
+      }.pickerStyle(.segmented)
+      Label(questTarget ? "Standalone Meta Quest" : "PC VRChat / PCVR", systemImage: questTarget ? "visionpro" : "desktopcomputer").font(.subheadline.bold())
+      Text(questTarget ? "Open VRChat on your Quest, enable OSC, and use the same Wi-Fi as your phone. If discovery finds nothing, enter the headset IP from its Wi-Fi network details." : "Enable OSC on your PC and connect to the same Wi-Fi.").font(.subheadline).foregroundStyle(.secondary)
+      Button { discovery.start() } label: {
+       HStack { if discovery.scanning { ProgressView().tint(.white) } else { Image(systemName:"wifi") }; Text(discovery.scanning ? "Searching…" : (questTarget ? "Find Quest / VRChat on Wi-Fi" : "Find VRChat on Wi-Fi")); Spacer() }
+        .frame(maxWidth:.infinity,minHeight:44)
+      }.buttonStyle(.borderedProminent).disabled(discovery.scanning)
+      if !discovery.detail.isEmpty { Text(discovery.detail).font(.caption).foregroundStyle(.secondary) }
+      ForEach(discovery.devices) { device in
+       Button { host = device.host; port = "9000"; status = "Device selected. Send a phrase to test."; discovery.stop() } label: {
+        HStack { Image(systemName:"desktopcomputer"); VStack(alignment:.leading) { Text(device.name).fontWeight(.semibold); Text(device.host).font(.caption) }; Spacer(); Image(systemName:host == device.host ? "checkmark.circle.fill" : "chevron.right") }.frame(maxWidth:.infinity,minHeight:44)
+       }.buttonStyle(.bordered)
+      }
+      Text("Manual connection").font(.caption.bold()).foregroundStyle(.secondary)
+      TextField(questTarget ? "Quest headset IP address" : "VRChat PC IP address",text:$host).textFieldStyle(.roundedBorder).autocorrectionDisabled().textInputAutocapitalization(.never)
+      TextField("OSC port",text:$port).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
+     }.padding(18).background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
+     VStack(alignment:.leading,spacing:12) {
       HStack { Text("What would you like to say?").font(.title3.bold()); Spacer(); Button(editing ? "Done" : "Edit") { editing.toggle() } }
       Text("Choose a phrase to send to VRChat.").font(.subheadline).foregroundStyle(.secondary)
       LazyVGrid(columns:[GridItem(.adaptive(minimum:140),spacing:10)],spacing:10) {
@@ -114,26 +141,20 @@ struct ContentView: View {
       Button("Save as phrase"){let p=message.trimmingCharacters(in:.whitespacesAndNewlines); if !p.isEmpty && !p.contains("|") && p.count <= 144 && !saved.split(separator:"|").contains(Substring(p)) {saved += "|" + p;status="Phrase saved."}}
       if !status.isEmpty { Text(status).font(.subheadline).foregroundStyle(.secondary) }
      }.padding(18).background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
-     VStack(alignment:.leading,spacing:12) {
-      Label("Connect to VRChat",systemImage:"wifi").font(.headline)
-      Text("Enable OSC and connect to the same Wi-Fi.").font(.subheadline).foregroundStyle(.secondary)
-      Button { discovery.start() } label: {
-       HStack { if discovery.scanning { ProgressView().tint(.white) } else { Image(systemName:"wifi") }; Text(discovery.scanning ? "Searching…" : "Find VRChat on Wi-Fi"); Spacer() }
-        .frame(maxWidth:.infinity,minHeight:44)
-      }.buttonStyle(.borderedProminent).disabled(discovery.scanning)
-      if !discovery.detail.isEmpty { Text(discovery.detail).font(.caption).foregroundStyle(.secondary) }
-      ForEach(discovery.devices) { device in
-       Button { host = device.host; port = "9000"; status = "Device selected. Send a phrase to test."; discovery.stop() } label: {
-        HStack { Image(systemName:"desktopcomputer"); VStack(alignment:.leading) { Text(device.name).fontWeight(.semibold); Text(device.host).font(.caption) }; Spacer(); Image(systemName:host == device.host ? "checkmark.circle.fill" : "chevron.right") }.frame(maxWidth:.infinity,minHeight:44)
-       }.buttonStyle(.bordered)
-      }
-      Text("Manual connection").font(.caption.bold()).foregroundStyle(.secondary)
-      TextField("VRChat IP address",text:$host).textFieldStyle(.roundedBorder).autocorrectionDisabled().textInputAutocapitalization(.never)
-      TextField("OSC port",text:$port).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
-     }.padding(18).background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
-     Text("Created by Ksyusha (Ксюша).").font(.footnote).foregroundStyle(.secondary)
+     Button { showCreator = true } label: {
+      HStack(spacing:14) { Image(systemName:"person.crop.circle.fill").font(.largeTitle).foregroundStyle(emerald); VStack(alignment:.leading) { Text("Meet the creator").font(.headline); Text("Ksyusha (Ксюша)").font(.subheadline).foregroundStyle(.secondary) }; Spacer(); Image(systemName:"chevron.right") }
+      .padding(18).background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
+     }.buttonStyle(.plain)
     }.padding()
    }.background(LinearGradient(colors:[emerald.opacity(0.14),Color.clear],startPoint:.topLeading,endPoint:.bottomTrailing)).navigationTitle("VelaVoice").navigationBarTitleDisplayMode(.inline)
   }.tint(emerald).onDisappear { discovery.stop() }
+  .sheet(isPresented:$showCreator) { NavigationStack { ScrollView { VStack(alignment:.leading,spacing:20) {
+    Image(systemName:"bubble.left.and.bubble.right.fill").font(.system(size:54)).foregroundStyle(.white).frame(width:96,height:96).background(emerald,in:RoundedRectangle(cornerRadius:28))
+    Text("Ksyusha (Ксюша)").font(.largeTitle.bold())
+    Text("Creator & developer").font(.headline).foregroundStyle(emerald)
+    Text("Your words, your way. VelaVoice is an independent accessibility companion for VRChat.").font(.body)
+    Link(destination:URL(string:"https://github.com/y2kbeatzz-dot/crystaltalk")!) { Label("Project on GitHub",systemImage:"arrow.up.right.square").frame(maxWidth:.infinity,minHeight:44) }.buttonStyle(.borderedProminent)
+    Text("Version 2.0.0 beta 4 · iOS / iPadOS").font(.footnote).foregroundStyle(.secondary)
+   }.frame(maxWidth:500,alignment:.leading).padding(24) }.navigationTitle("About VelaVoice").toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done"){showCreator=false} } } }.tint(emerald) }
  }
 }

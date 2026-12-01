@@ -53,14 +53,14 @@ jobs:
           gradle-version: '8.9'
       - run: gradle -p mobile/android assemblePhoneDebug assembleQuestDebug
       - run: |
-          cp mobile/android/app/build/outputs/apk/phone/debug/app-phone-debug.apk VelaVoice-Android-2.0.0-beta.3.apk
-          cp mobile/android/app/build/outputs/apk/quest/debug/app-quest-debug.apk VelaVoice-Quest-2.0.0-beta.3.apk
+          cp mobile/android/app/build/outputs/apk/phone/debug/app-phone-debug.apk VelaVoice-Android-2.0.0-beta.4.apk
+          cp mobile/android/app/build/outputs/apk/quest/debug/app-quest-debug.apk VelaVoice-Quest-2.0.0-beta.4.apk
       - uses: actions/upload-artifact@v4
         with:
           name: VelaVoice-Android
           path: |
-            VelaVoice-Android-2.0.0-beta.3.apk
-            VelaVoice-Quest-2.0.0-beta.3.apk
+            VelaVoice-Android-2.0.0-beta.4.apk
+            VelaVoice-Quest-2.0.0-beta.4.apk
           if-no-files-found: error
   ios:
     runs-on: macos-15
@@ -72,13 +72,14 @@ jobs:
           sdk=$(xcrun --sdk iphoneos --show-sdk-path)
           xcrun --sdk iphoneos swiftc -swift-version 5 -parse-as-library -target arm64-apple-ios17.0 -sdk "$sdk" mobile/apple/VelaVoice.swift -o Payload/VelaVoice.app/VelaVoice
           cp mobile/apple/Info.plist Payload/VelaVoice.app/Info.plist
+          node desktop/generate-icons.cjs ios Payload/VelaVoice.app
           chmod +x Payload/VelaVoice.app/VelaVoice
           plutil -lint Payload/VelaVoice.app/Info.plist
-          zip -qr VelaVoice-2.0.0-beta.3.ipa Payload
+          zip -qr VelaVoice-2.0.0-beta.4.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
           name: VelaVoice-iOS
-          path: VelaVoice-2.0.0-beta.3.ipa
+          path: VelaVoice-2.0.0-beta.4.ipa
           if-no-files-found: error
   release:
     if: github.ref == 'refs/heads/main'
@@ -98,4 +99,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="v2.0.0-beta.${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" packages/* --target "$GITHUB_SHA" --prerelease --title "VelaVoice 2.0.0 beta 3 (build ${GITHUB_RUN_NUMBER})" --notes "Desktop and mobile preview, including experimental Quest 2D companion; headset and phone-to-Quest testing pending. macOS ad-hoc signed, not notarized; Windows unsigned; Android debug-signed; iOS unsigned and requires sideload signing. Device testing pending. Existing CrystalTalk mobile release remains separate."
+          gh release create "$tag" packages/* --target "$GITHUB_SHA" --prerelease --title "VelaVoice 2.0.0 beta 4 (build ${GITHUB_RUN_NUMBER})" --notes "Desktop and mobile preview, including experimental Quest 2D companion; headset and phone-to-Quest testing pending. macOS ad-hoc signed, not notarized; Windows unsigned; Android debug-signed; iOS unsigned and requires sideload signing. Device testing pending. Existing CrystalTalk mobile release remains separate."
