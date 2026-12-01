@@ -2,7 +2,7 @@
 
 ## Your words. Your way.
 
-CrystalTalk is here — a free communication companion for VRChat, created by Crystal. Use your phone or tablet to say what you want with phrase buttons or typed messages.
+CrystalTalk is here — a free communication companion for VRChat, created by Ksyusha (Ксюша). Use your phone or tablet to say what you want with phrase buttons or typed messages.
 
 Made for everyone, with a focus on nonverbal people and anyone who doesn't want to use their mic.
 
@@ -31,6 +31,10 @@ For everyone who wants to communicate through text, with a focus on nonverbal pe
 
 - [iPhone / iPad — CrystalTalk.ipa](https://github.com/y2kbeatzz-dot/crystaltalk/releases/download/launch/CrystalTalk.ipa): iOS / iPadOS 17+.
 - [Android — CrystalTalk.apk](https://github.com/y2kbeatzz-dot/crystaltalk/releases/download/launch/CrystalTalk.apk): Android 8.0+ for phones and tablets.
+
+## Desktop expansion
+
+macOS (Apple Silicon), Windows and Linux builds are planned. Existing iOS and Android launch downloads remain available. Desktop packages will be linked only after successful builds.
 
 ## Install on iPhone or iPad
 
@@ -72,6 +76,6 @@ The public website source is in `dist/index.html`.
 
 ## Creator
 
-Created by **Crystal** · [GitHub](https://github.com/y2kbeatzz-dot) · [guns.lol](http://guns.lol/life999)
+Created by **Ksyusha (Ксюша)** · [GitHub](https://github.com/y2kbeatzz-dot) · [guns.lol](http://guns.lol/life999)
 
-© 2026 Crystal. Independent project; not affiliated with or endorsed by VRChat.
+© 2026 Ksyusha (Ксюша). Independent project; not affiliated with or endorsed by VRChat.
