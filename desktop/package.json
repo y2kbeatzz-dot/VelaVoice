@@ -1,5 +1,5 @@
 {
-  "name": "crystaltalk",
+  "name": "velavoice",
   "version": "2.0.0-beta.1",
   "description": "Accessible VRChat OSC companion",
   "author": "Ksyusha",
@@ -14,7 +14,7 @@
   },
   "build": {
     "appId": "io.github.y2kbeatzz.crystaltalk",
-    "productName": "CrystalTalk",
+    "productName": "VelaVoice",
     "mac": {
       "target": [
         {
