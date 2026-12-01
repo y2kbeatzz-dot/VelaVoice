@@ -4,6 +4,10 @@ import Network
  var body: some Scene { WindowGroup { ContentView() } }
 }
 struct ContentView: View {
+ let emerald = Color(red:0.03,green:0.46,blue:0.33)
+ @Environment(\.accessibilityReduceMotion) var reduceMotion
+ @State private var editing = false
+
  @AppStorage("host") var host = ""
  @AppStorage("port") var port = "9000"
  @AppStorage("phrases") var saved = "Hello!|Yes|No|Thank you|I need a break|I am nonverbal|Please give me a moment"
@@ -23,18 +27,45 @@ struct ContentView: View {
   c.send(content: data, completion: .contentProcessed { error in DispatchQueue.main.async { status = error?.localizedDescription ?? "Sent to network. Check VRChat."; c.cancel() } })
  }
  var body: some View {
-  NavigationStack { ScrollView { VStack(alignment:.leading,spacing:16) {
-   Text("Your words. Your way.").font(.title2)
-   TextField("VRChat IP address", text:$host).textFieldStyle(.roundedBorder).autocorrectionDisabled().textInputAutocapitalization(.never)
-   TextField("OSC port",text:$port).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
-   LazyVGrid(columns:[GridItem(.adaptive(minimum:150))],spacing:12) {
-    ForEach(saved.split(separator:"|").map(String.init),id:\.self) { phrase in Button { send(phrase) } label: { Text(phrase).frame(maxWidth:.infinity,minHeight:54) }.buttonStyle(.borderedProminent).contextMenu { Button("Remove",role:.destructive) { saved = saved.split(separator:"|").map(String.init).filter{$0 != phrase}.joined(separator:"|") } } }
-   }
-   TextField("Your message",text:$message,axis:.vertical).textFieldStyle(.roundedBorder)
-   Button("Send to VRChat"){send(message)}.buttonStyle(.borderedProminent)
-   Button("Save phrase"){let p=message.trimmingCharacters(in:.whitespacesAndNewlines); if !p.isEmpty && !p.contains("|") && p.count <= 144 && !saved.split(separator:"|").contains(Substring(p)) {saved += "|" + p;status="Phrase saved."}}
-   Text(status).accessibilityLabel(status)
-   Text("Enable OSC in VRChat and connect to the same Wi-Fi. Created by Ksyusha (Ксюша).").font(.footnote)
-  }.padding() }.navigationTitle("VelaVoice") }.tint(.green)
+  NavigationStack {
+   ScrollView {
+    VStack(alignment:.leading,spacing:18) {
+     VStack(alignment:.leading,spacing:4) {
+      Text("Your words. Your way.").font(.title2.bold())
+      Text("Independent VRChat companion").font(.subheadline).foregroundStyle(.secondary)
+     }.frame(maxWidth:.infinity,alignment:.leading)
+     VStack(alignment:.leading,spacing:12) {
+      HStack { Text("Quick phrases").font(.headline); Spacer(); Button(editing ? "Done" : "Edit") { editing.toggle() } }
+      Text("Choose a phrase to send to VRChat.").font(.subheadline).foregroundStyle(.secondary)
+      LazyVGrid(columns:[GridItem(.adaptive(minimum:140),spacing:10)],spacing:10) {
+       ForEach(saved.split(separator:"|").map(String.init),id:\.self) { phrase in
+        Button {
+         if editing { saved = saved.split(separator:"|").map(String.init).filter{$0 != phrase}.joined(separator:"|") }
+         else { send(phrase) }
+        } label: {
+         HStack { Text(phrase).font(.body.weight(.semibold)); if editing { Image(systemName:"minus.circle").accessibilityHidden(true) } }
+          .frame(maxWidth:.infinity,minHeight:64).padding(8)
+          .foregroundStyle(emerald).background(emerald.opacity(0.10),in:RoundedRectangle(cornerRadius:16))
+        }.buttonStyle(.plain).accessibilityLabel(editing ? "Remove "+phrase : phrase)
+       }
+      }
+     }.padding(18).background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
+     VStack(alignment:.leading,spacing:12) {
+      HStack { Text("Write a message").font(.headline); Spacer(); Text("\(message.count) / 144").font(.caption).foregroundStyle(.secondary) }
+      TextField("What would you like to say?",text:$message,axis:.vertical).lineLimit(3...6).padding(12).background(.background,in:RoundedRectangle(cornerRadius:12))
+      Button { send(message) } label: { Text("Send to VRChat").frame(maxWidth:.infinity,minHeight:44) }.buttonStyle(.borderedProminent)
+      Button("Save as phrase"){let p=message.trimmingCharacters(in:.whitespacesAndNewlines); if !p.isEmpty && !p.contains("|") && p.count <= 144 && !saved.split(separator:"|").contains(Substring(p)) {saved += "|" + p;status="Phrase saved."}}
+      if !status.isEmpty { Text(status).font(.subheadline).foregroundStyle(.secondary) }
+     }.padding(18).background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
+     VStack(alignment:.leading,spacing:12) {
+      Text("Connect to VRChat").font(.headline)
+      Text("Enable OSC and connect to the same Wi-Fi.").font(.subheadline).foregroundStyle(.secondary)
+      TextField("VRChat IP address",text:$host).textFieldStyle(.roundedBorder).autocorrectionDisabled().textInputAutocapitalization(.never)
+      TextField("OSC port",text:$port).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
+     }.padding(18).background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
+     Text("Created by Ksyusha (Ксюша).").font(.footnote).foregroundStyle(.secondary)
+    }.padding()
+   }.background(LinearGradient(colors:[emerald.opacity(0.14),Color.clear],startPoint:.topLeading,endPoint:.bottomTrailing)).navigationTitle("VelaVoice")
+  }.tint(emerald)
  }
 }
