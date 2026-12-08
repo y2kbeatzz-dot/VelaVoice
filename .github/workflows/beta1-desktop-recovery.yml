@@ -1,0 +1,39 @@
+name: Publish finished Beta 1 desktop installers
+on:
+  push:
+    branches: [release/beta1-desktop-recovery]
+    paths: [.github/workflows/beta1-desktop-recovery.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Recover Windows and Linux from the Beta 1 run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          run=48136398783
+          sha=c940a089ff3317e13856bcff0343b416d014d51d
+          tag=v2.1.0-beta.1
+          test "$(gh api "repos/$repo/actions/runs/$run" --jq .head_sha)" = "$sha"
+          test "$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha)" = "$sha"
+          gh release view "$tag" --repo "$repo" --json isDraft,isPrerelease | jq -e '(.isDraft|not) and .isPrerelease'
+          gh run download "$run" --repo "$repo" --name VelaVoice-windows-latest --dir windows
+          gh run download "$run" --repo "$repo" --name VelaVoice-ubuntu-22.04 --dir linux
+          win=VelaVoice.Setup.2.1.0-beta.1.exe
+          app=VelaVoice-2.1.0-beta.1.AppImage
+          if [ -f 'windows/VelaVoice Setup 2.1.0-beta.1.exe' ]; then
+            mv 'windows/VelaVoice Setup 2.1.0-beta.1.exe' "windows/$win"
+          fi
+          test "$(od -An -N2 -tx1 "windows/$win" | tr -d ' \n')" = 4d5a
+          test "$(od -An -N4 -tx1 "linux/$app" | tr -d ' \n')" = 7f454c46
+          for asset in "windows/$win" "linux/$app"; do
+            name="${asset##*/}"
+            if ! gh release view "$tag" --repo "$repo" --json assets | jq -e --arg name "$name" 'any(.assets[]; .name == $name)' >/dev/null; then
+              gh release upload "$tag" "$asset" --repo "$repo"
+            fi
+          done
