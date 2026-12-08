@@ -1,0 +1,118 @@
+package io.github.y2kbeatzz.velavoice;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.SystemClock;
+import java.io.ByteArrayOutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** A user-started, visible service for the experimental Quest edition only. */
+public final class MoodStatusService extends Service {
+ static final String START="io.github.y2kbeatzz.velavoice.mood.START";
+ static final String REPLY="io.github.y2kbeatzz.velavoice.mood.REPLY";
+ static final String STOP="io.github.y2kbeatzz.velavoice.mood.STOP";
+ static final String CHANNEL="quick_board_mood";
+ static volatile Session active;
+ static volatile String failure="";
+ static final class Session {
+  final String id, text, host;
+  final int port;final boolean clock;
+  Session(String id,String text,String host,int port,boolean clock){this.id=id;this.text=text;this.host=host;this.port=port;this.clock=clock;}
+ }
+ private final Handler handler=new Handler(Looper.getMainLooper());
+ private final ExecutorService network=Executors.newSingleThreadExecutor();
+ private long lastSend=0, replyUntil;
+ private String reply="";
+ private final Runnable tick=this::tick;
+ @Override public IBinder onBind(Intent i){return null;}
+
+ static InetAddress ipv4(String host) throws Exception {
+  String[] parts=host.split("\\.",-1);
+  if(parts.length!=4)throw new IllegalArgumentException("Enter a numeric IPv4 address.");
+  byte[] address=new byte[4];
+  for(int i=0;i<4;i++){if(!parts[i].matches("[0-9]{1,3}"))throw new IllegalArgumentException("Invalid IPv4 address.");int n=Integer.parseInt(parts[i]);if(n>255)throw new IllegalArgumentException("Invalid IPv4 address.");address[i]=(byte)n;}
+  return InetAddress.getByAddress(address);
+ }
+ static boolean valid(String text){return text!=null&&!text.trim().isEmpty()&&text.codePointCount(0,text.length())<=144&&text.indexOf(0)<0;}
+ private static String oneLine(String text){return text.trim().replaceAll("\\s+"," ");}
+ private static String clip(String text,int budget){
+  int count=text.codePointCount(0,text.length());
+  return count<=budget?text:text.substring(0,text.offsetByCodePoints(0,budget-1))+"…";
+ }
+ static String layered(String mood,String line){
+  String m=oneLine(mood),r=oneLine(line);int room=143;
+  int moodBudget=Math.min(m.codePointCount(0,m.length()),Math.max(96,room-r.codePointCount(0,r.length())));
+  return clip(m,moodBudget)+"\n"+clip(r,room-moodBudget);
+ }
+ @Override public int onStartCommand(Intent i,int flags,int startId){
+  if(i==null||!BuildConfig.QUEST_EDITION){finish();return START_NOT_STICKY;}
+  String action=i.getAction();
+  if(STOP.equals(action)){finish();return START_NOT_STICKY;}
+  if(START.equals(action)){
+   String id=i.getStringExtra("id"),text=i.getStringExtra("text"),host=i.getStringExtra("host");
+   int port=i.getIntExtra("port",0);
+   try{
+    if(id==null||host==null||!valid(text)||port<1||port>65535)throw new IllegalArgumentException("Check the VRChat destination and mood text.");
+    ipv4(host);
+    Notification n=notification();
+    if(Build.VERSION.SDK_INT>=34)startForeground(1841,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+    else startForeground(1841,n);
+    active=new Session(id,text,host,port,i.getBooleanExtra("clock",true));failure="";reply="";replyUntil=0;
+    schedule(0);
+   }catch(Exception e){failure="Quest background status could not start: "+e.getMessage();finish();}
+  }else if(REPLY.equals(action)){
+   Session s=active;String text=i.getStringExtra("text");
+   if(s!=null&&s.id.equals(i.getStringExtra("id"))&&s.host.equals(i.getStringExtra("host"))&&s.port==i.getIntExtra("port",0)&&valid(text)){
+    reply=text;replyUntil=SystemClock.elapsedRealtime()+8500;schedule(0);
+   }
+  }
+  return START_NOT_STICKY;
+ }
+ private Notification notification(){
+  NotificationManager mgr=getSystemService(NotificationManager.class);
+  mgr.createNotificationChannel(new NotificationChannel(CHANNEL,"VelaVoice mood status",NotificationManager.IMPORTANCE_LOW));
+  int opts=PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE;
+  PendingIntent open=PendingIntent.getActivity(this,1841,new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),opts);
+  PendingIntent stop=PendingIntent.getService(this,1842,new Intent(this,MoodStatusService.class).setAction(STOP),opts);
+  return new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info)
+   .setContentTitle("VelaVoice mood status is on").setContentText("Refreshing your VRChat Chatbox")
+   .setContentIntent(open).setVisibility(Notification.VISIBILITY_PRIVATE).setOnlyAlertOnce(true).setOngoing(true)
+   .addAction(new Notification.Action.Builder(null,"Stop status",stop).build()).build();
+ }
+ private void schedule(long ms){handler.removeCallbacks(tick);handler.postDelayed(tick,ms);}
+ private void tick(){
+  Session s=active;if(s==null)return;
+  long now=SystemClock.elapsedRealtime(),wait=1500-(now-lastSend);
+  if(wait>0){schedule(wait);return;}
+  String status=s.clock?android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date())+" | "+oneLine(s.text):s.text;
+  String text=replyUntil>now?layered(status,reply):clip(status,144);
+  lastSend=now;
+  network.execute(()->{
+   if(active!=s)return;
+   try(DatagramSocket socket=new DatagramSocket()){
+    ByteArrayOutputStream out=new ByteArrayOutputStream();
+    MainActivity.osc(out,"/chatbox/input");MainActivity.osc(out,",sTF");MainActivity.osc(out,text);
+    byte[] bytes=out.toByteArray();
+    socket.send(new DatagramPacket(bytes,bytes.length,ipv4(s.host),s.port));
+   }catch(Exception e){
+    handler.post(()->{if(active==s){failure="Quest status stopped: "+e.getMessage();finish();}});
+   }
+  });
+  schedule(3000);
+ }
+ private void finish(){active=null;handler.removeCallbacks(tick);if(Build.VERSION.SDK_INT>=24)stopForeground(STOP_FOREGROUND_REMOVE);else stopForeground(true);stopSelf();}
+ @Override public void onDestroy(){active=null;handler.removeCallbacksAndMessages(null);network.shutdownNow();super.onDestroy();}
+}

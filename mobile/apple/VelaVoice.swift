@@ -76,8 +76,16 @@ private struct MoodTile: Codable, Identifiable {
   MoodTile(id:"good",label:"Good day",emoji:"🙂",message:"I’m having a good day.",mood:true),
   MoodTile(id:"okay",label:"Doing okay",emoji:"😐",message:"I’m doing okay.",mood:true),
   MoodTile(id:"rough",label:"Rough day",emoji:"😔",message:"I’m having a rough day.",mood:true),
-  MoodTile(id:"space",label:"Need space",emoji:"🫶",message:"I need a little space right now.",mood:true)
+  MoodTile(id:"space",label:"Need space",emoji:"🫶",message:"I need a little space right now.",mood:true),
+  MoodTile(id:"listen",label:"Listening",emoji:"🎧",message:"I’m listening, just not talking.",mood:true),
+  MoodTile(id:"low",label:"Low energy",emoji:"🪫",message:"I’m low on energy today.",mood:true),
+  MoodTile(id:"overwhelmed",label:"Overstimulated",emoji:"🫧",message:"I’m overstimulated and need things a little quieter.",mood:true),
+  MoodTile(id:"break",label:"Taking a break",emoji:"☕",message:"I’m taking a short break.",mood:true),
+  MoodTile(id:"chat",label:"Up for chatting",emoji:"💬",message:"I’m up for chatting.",mood:true),
+  MoodTile(id:"quiet",label:"Quiet tonight",emoji:"🌙",message:"I’m around, just quiet tonight.",mood:true),
+  MoodTile(id:"checkin",label:"Check in on me",emoji:"💛",message:"I could use a little check-in today.",mood:true)
  ]
+ static let extraIDs: Set<String> = ["listen","low","overwhelmed","break","chat","quiet","checkin"]
 }
 private struct MoodEditor: View {
  @Environment(\.dismiss) private var dismiss
@@ -105,6 +113,8 @@ struct ContentView: View {
  @State private var activeMood: String?
  @State private var activeMoodTarget: String?
  @State private var lastManual = Date.distantPast
+ @State private var replyText = ""
+ @State private var replyUntil = Date.distantPast
  @State private var quickFeedback = ""
  private let moodTick = Timer.publish(every:3,on:.main,in:.common).autoconnect()
  private var quickTiles: [MoodTile] {
@@ -115,7 +125,7 @@ struct ContentView: View {
   }
  }
  private func stopMood(_ feedback: String = "Mood refresh stopped. The last message will expire.") {
-  activeMood=nil;activeMoodTarget=nil;quickFeedback=feedback
+  activeMood=nil;activeMoodTarget=nil;replyText="";replyUntil = .distantPast;quickFeedback=feedback
  }
  private func saveTile(_ tile: MoodTile) {
   guard tile.valid, let data=try? JSONEncoder().encode(quickTiles.map{$0.id==tile.id ? tile : $0}) else { return }
@@ -126,17 +136,29 @@ struct ContentView: View {
   if quickEditing { editingTile=tile;return }
   if !tile.mood { send(tile.payload,quick:true);return }
   guard !host.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty, let p=UInt16(port),p>0 else { quickFeedback="Enter a VRChat IP and port first.";return }
-  activeMood=tile.id;activeMoodTarget="\(host):\(port)"
+  activeMood=tile.id;activeMoodTarget="\(host):\(port)";replyText="";replyUntil = .distantPast
   send(tile.payload,quick:true,isMood:true)
  }
  private func refreshMood() {
-  guard scenePhase == .active, let id=activeMood, let tile=quickTiles.first(where:{$0.id==id}), Date().timeIntervalSince(lastManual)>=8.5 else { return }
+
+  guard scenePhase == .active, let id=activeMood, let tile=quickTiles.first(where:{$0.id==id}), Date().timeIntervalSince(lastManual)>=1.5 else { return }
   guard activeMoodTarget=="\(host):\(port)" else { stopMood("Connection changed. Choose a mood again.");return }
-  send(tile.payload,quick:true,isMood:true,report:false)
+  let payload = replyUntil>Date() ? layered(tile.payload,replyText) : tile.payload
+  send(payload,quick:true,isMood:true,report:false)
  }
- private func quickGrid(_ isMood: Bool) -> some View {
+ private func layered(_ mood:String,_ reply:String)->String {
+  func oneLine(_ text:String)->String { text.split(whereSeparator:{ $0.isWhitespace }).joined(separator:" ") }
+  let main=Array(oneLine(mood).unicodeScalars), sub=Array(oneLine(reply).unicodeScalars)
+  let mainBudget=min(main.count,max(96,143-sub.count))
+  func clip(_ text:[Unicode.Scalar],_ budget:Int)->String {
+   if text.count <= budget { return text.map{String($0)}.joined() }
+   return text.prefix(budget-1).map{String($0)}.joined()+"…"
+  }
+  return clip(main,mainBudget)+"\n"+clip(sub,143-mainBudget)
+ }
+ private func quickGrid(_ isMood: Bool, extra: Bool = false) -> some View {
   LazyVGrid(columns:[GridItem(.adaptive(minimum:87),spacing:7)],spacing:7) {
-   ForEach(quickTiles.filter{$0.mood==isMood}) { tile in
+   ForEach(quickTiles.filter{$0.mood==isMood && MoodTile.extraIDs.contains($0.id)==extra}) { tile in
     Button { selectTile(tile) } label: {
      VStack(spacing:2) {
       if !tile.emoji.isEmpty { Text(tile.emoji).font(.body).accessibilityHidden(true) }
@@ -153,10 +175,11 @@ struct ContentView: View {
    HStack { Text("Quick Board").font(.title3.bold());Spacer();Button(quickEditing ? "Done editing" : "Edit tiles"){quickEditing.toggle()} }
    Text("Quick replies").font(.caption.bold());quickGrid(false)
    Text("How I’m doing").font(.caption.bold());quickGrid(true)
+   DisclosureGroup("More statuses") { quickGrid(true,extra:true).padding(.top,7) }
    Button("Stop mood status"){stopMood()}.disabled(activeMood==nil)
    if let id=activeMood,let tile=quickTiles.first(where:{$0.id==id}) { Text("Mood status on: " + tile.payload).font(.caption) }
    if !quickFeedback.isEmpty { Text(quickFeedback).font(.caption).foregroundStyle(.secondary) }
-   Text("Replies send once. Mood refreshes while VelaVoice is open in front.").font(.caption).foregroundStyle(.secondary)
+   Text("Replies appear below your mood. On iPhone, refresh pauses when the app is in the background or the screen is locked.").font(.caption).foregroundStyle(.secondary)
   }.padding(14).background(.regularMaterial,in:RoundedRectangle(cornerRadius:20))
  }
 
@@ -183,15 +206,30 @@ struct ContentView: View {
  @State var last = Date.distantPast
  @State var connection: NWConnection?
  func osc(_ s: String) -> Data { var d = Data(s.utf8); d.append(0); while d.count % 4 != 0 { d.append(0) }; return d }
- func send(_ text: String, quick: Bool = false, isMood: Bool = false, report: Bool = true) {
+ func send(_ text: String, quick: Bool = false, isMood: Bool = false, report: Bool = true, mayRetry: Bool = true) {
   if !isMood { lastManual=Date() }
+  let mood = isMood ? nil : quickTiles.first(where:{$0.id==activeMood && activeMoodTarget=="\(host):\(port)"})
   func feedback(_ value: String) { if report { if quick { quickFeedback=value } else { status=value } } }
   guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.count <= 144, !text.contains("\0"), let p = UInt16(port), p > 0, !host.isEmpty else { feedback("Enter a VRChat IP, valid port and message up to 144 characters."); return }
-  guard Date().timeIntervalSince(last) >= 1.5 else { feedback("Please wait before sending again."); return }
+  let gap=Date().timeIntervalSince(last)
+  if gap < 1.5 {
+   if let mood=mood, mayRetry {
+    let route="\(host):\(port)"
+    DispatchQueue.main.asyncAfter(deadline:.now()+max(0.06,1.55-gap)){
+     if activeMood==mood.id && activeMoodTarget==route && "\(host):\(port)"==route && scenePhase == .active {
+      send(text,quick:quick,isMood:false,report:report,mayRetry:false)
+     }
+    }
+    return
+   }
+   feedback("Please wait before sending again.");return
+  }
   last = Date()
   let c = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue:p)!, using: .udp)
   connection?.cancel(); connection = c
-  let data = osc("/chatbox/input") + osc(",sTF") + osc(text)
+  let payload = mood.map { layered($0.payload,text) } ?? text
+  if mood != nil { replyText=text;replyUntil=Date().addingTimeInterval(8.5) }
+  let data = osc("/chatbox/input") + osc(",sTF") + osc(payload)
   c.start(queue: .global())
   c.send(content: data, completion: .contentProcessed { error in DispatchQueue.main.async { feedback(error?.localizedDescription ?? "Sent to network. Check VRChat."); c.cancel() } })
  }
@@ -259,7 +297,10 @@ struct ContentView: View {
    }.background(LinearGradient(colors:[emerald.opacity(0.14),Color.clear],startPoint:.topLeading,endPoint:.bottomTrailing)).navigationTitle("VelaVoice").navigationBarTitleDisplayMode(.inline)
   }.preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil).tint(emerald).onDisappear { discovery.stop() }
   .onReceive(moodTick){ _ in refreshMood() }
-  .onChange(of:scenePhase){_,phase in if phase == .background && activeMood != nil { stopMood("Mood refresh stopped when VelaVoice went to the background.") } }
+  .onChange(of:scenePhase){_,phase in
+   if phase == .background && activeMood != nil { quickFeedback="Mood refresh paused while VelaVoice is in the background." }
+   if phase == .active && activeMood != nil { quickFeedback="Mood refresh resumed.";refreshMood() }
+  }
   .onChange(of:host){_,_ in if activeMood != nil { stopMood("Connection changed. Choose a mood again.") } }
   .onChange(of:port){_,_ in if activeMood != nil { stopMood("Connection changed. Choose a mood again.") } }
   .sheet(item:$editingTile){ tile in MoodEditor(tile:tile,save:saveTile) }

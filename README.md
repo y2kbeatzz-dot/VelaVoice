@@ -27,9 +27,11 @@ The official stable release is available for all six editions. [Release notes](h
 
 ## Quick Board preview
 
-- Tap a quick reply (Yes, Maybe, No, Thank you, I don’t know, I’m sorry) to send it once.
+- Tap a quick reply (Yes, Maybe, No, Thank you, I don’t know, I’m sorry) to send it once. While a mood is active, the mood stays on line one and the reply appears on line two for about eight seconds.
 - Tap a mood (Great day, Good day, Doing okay, Rough day, Need space) to refresh that message silently in the VRChat Chatbox. Other people can see it if they have Chatboxes enabled. This doesn’t change your profile status.
-- Stop mood status ends the refresh; the message expires on its own. On mobile, switching apps or putting VelaVoice in the background stops refresh. On Quest, use the phone companion alongside VRChat for a sustained status, not the experimental headset app in the background.
+- **More statuses** includes Listening, Low energy, Overstimulated, Taking a break, Up for chatting, Quiet tonight, and Check in on me.
+- Stop mood status ends the refresh; the last message expires on its own. On iPhone, iOS can suspend refresh while locked or in the background; it resumes when you reopen the app, if the app was not terminated and the destination did not change.
+- **Experimental Quest background mode:** Open VelaVoice Quest on the headset, connect to Quest at `127.0.0.1:9000`, choose a mood, then switch to VRChat with OSC enabled. The optional **Show Quest time next to my mood** switch reads the headset’s own clock and displays it before the mood with a `|` separator. Do not swipe VelaVoice away. Horizon OS may still stop background work; this requires headset verification. Stop the status in VelaVoice or from its service notification where available.
 - Edit tiles changes the label, emoji, or text without sending anything. The board remembers edits locally. A new launch never resumes a previously shared mood.
 
 ## Installation and connection

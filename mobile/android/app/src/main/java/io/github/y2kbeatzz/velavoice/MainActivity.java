@@ -19,9 +19,18 @@ public class MainActivity extends Activity{
   new QuickTile("good","Good day","🙂","I’m having a good day.",true),
   new QuickTile("okay","Doing okay","😐","I’m doing okay.",true),
   new QuickTile("rough","Rough day","😔","I’m having a rough day.",true),
-  new QuickTile("space","Need space","🫶","I need a little space right now.",true)
+  new QuickTile("space","Need space","🫶","I need a little space right now.",true),
+  new QuickTile("listen","Listening","🎧","I’m listening, just not talking.",true),
+  new QuickTile("low","Low energy","🪫","I’m low on energy today.",true),
+  new QuickTile("overwhelmed","Overstimulated","🫧","I’m overstimulated and need things a little quieter.",true),
+  new QuickTile("break","Taking a break","☕","I’m taking a short break.",true),
+  new QuickTile("chat","Up for chatting","💬","I’m up for chatting.",true),
+  new QuickTile("quiet","Quiet tonight","🌙","I’m around, just quiet tonight.",true),
+  new QuickTile("checkin","Check in on me","💛","I could use a little check-in today.",true)
  };
- boolean quickEditing=false;
+ boolean quickEditing=false,showMoreMoods=false,showQuestClock=true;
+ String quickReply="";long quickReplyUntil=0;
+ final Set<String> extraMoodIds=new HashSet<>(Arrays.asList("listen","low","overwhelmed","break","chat","quiet","checkin"));
  LinearLayout quickRows;
  TextView quickStatus,quickActive;
  Button quickEdit,quickStop;
@@ -31,7 +40,8 @@ public class MainActivity extends Activity{
  final Runnable moodTimer=new Runnable(){public void run(){
   if(activeMood==null)return;
   if(!moodTarget().equals(activeMoodTarget)){stopMood("Connection changed. Choose a mood again.");return;}
-  if(android.os.SystemClock.elapsedRealtime()-lastManual>=8500)sendInternal(activeMood.payload(),quickStatus,true,false);
+  long now=android.os.SystemClock.elapsedRealtime();
+  if(now-lastManual>=1500)sendInternal(quickReplyUntil>now?MoodStatusService.layered(activeMood.payload(),quickReply):activeMood.payload(),quickStatus,true,false);
   handler.postDelayed(this,3000);
  }};
  String moodTarget(){return host.getText().toString().trim()+":"+port.getText().toString();}
@@ -57,11 +67,19 @@ public class MainActivity extends Activity{
   readQuick();
   LinearLayout card=new LinearLayout(this);card.setOrientation(1);card.setPadding(dp(12),dp(12),dp(12),dp(12));card.setBackground(shape(surface(),18));
   card.addView(quickText("Quick Board",true));
+  if(BuildConfig.QUEST_EDITION){
+   showQuestClock=prefs.getBoolean("vela.questClock",true);
+   CheckBox clock=new CheckBox(this);clock.setText("Show Quest time next to my mood");clock.setTextColor(ink());clock.setChecked(showQuestClock);card.addView(clock);
+   clock.setOnCheckedChangeListener((v,checked)->{
+    showQuestClock=checked;prefs.edit().putBoolean("vela.questClock",checked).apply();
+    if(activeMood!=null)startMood(activeMood);
+   });
+  }
   quickEdit=new Button(this);style(quickEdit,false);quickEdit.setMinHeight(dp(44));quickEdit.setOnClickListener(v->{quickEditing=!quickEditing;renderQuick();});card.addView(quickEdit);
   quickRows=new LinearLayout(this);quickRows.setOrientation(1);card.addView(quickRows);
   quickStop=new Button(this);quickStop.setText("Stop mood status");style(quickStop,false);quickStop.setMinHeight(dp(44));quickStop.setOnClickListener(v->stopMood("Mood refresh stopped. The last message will expire."));card.addView(quickStop);
   quickActive=quickText("",false);quickStatus=quickText("",false);quickStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-  card.addView(quickActive);card.addView(quickStatus);card.addView(quickText("Replies send once. Mood refreshes while VelaVoice is in front.",false));
+  card.addView(quickActive);card.addView(quickStatus);card.addView(quickText(BuildConfig.QUEST_EDITION?"Replies appear below your mood. A background service can keep it visible in VRChat.":"Replies appear below your mood while VelaVoice is in front.",false));
   root.addView(card);renderQuick();
  }
  void renderQuick(){
@@ -72,7 +90,7 @@ public class MainActivity extends Activity{
    int columns=getResources().getConfiguration().screenWidthDp>=340?3:2;
    int i=0;LinearLayout row=null;
    for(QuickTile t:quickTiles){
-    if(t.mood!=mood)continue;
+    if(t.mood!=mood||(!showMoreMoods&&extraMoodIds.contains(t.id)))continue;
     if(i%columns==0){row=new LinearLayout(this);row.setOrientation(0);quickRows.addView(row,new LinearLayout.LayoutParams(-1,-2));}
     Button b=new Button(this);style(b,false);b.setTextSize(14);b.setMinHeight(dp(48));b.setPadding(dp(4),dp(5),dp(4),dp(5));b.setText((t.emoji.isEmpty()?"":t.emoji+"\n")+t.label);
     b.setContentDescription((quickEditing?"Edit ":mood?"Set mood status: ":"Send reply: ")+t.label+(activeMood==t?", selected":""));
@@ -82,6 +100,7 @@ public class MainActivity extends Activity{
     i++;
    }
   }
+  Button more=new Button(this);style(more,false);more.setMinHeight(dp(44));more.setText(showMoreMoods?"Fewer statuses":"More statuses");more.setOnClickListener(v->{showMoreMoods=!showMoreMoods;renderQuick();});quickRows.addView(more);
   quickStop.setEnabled(activeMood!=null);quickActive.setText(activeMood==null?"Mood status is off.":"Mood status on: "+activeMood.payload());
  }
  void editQuick(QuickTile t){
@@ -109,14 +128,38 @@ public class MainActivity extends Activity{
   String h=host.getText().toString().trim();int p;
   try{p=Integer.parseInt(port.getText().toString());}catch(NumberFormatException e){p=0;}
   if(h.isEmpty()||p<1||p>65535){quickStatus.setText("Enter a VRChat IP and port first.");return;}
-  handler.removeCallbacks(moodTimer);activeMood=t;activeMoodTarget=moodTarget();renderQuick();
-  sendInternal(t.payload(),quickStatus,true,true);handler.postDelayed(moodTimer,3000);
+  handler.removeCallbacks(moodTimer);activeMood=t;activeMoodTarget=moodTarget();quickReply="";quickReplyUntil=0;renderQuick();
+  if(BuildConfig.QUEST_EDITION){
+   try{
+    MoodStatusService.ipv4(h);
+    prefs.edit().putString("host",h).putString(questTarget?"questHost":"pcHost",h).putString("port",Integer.toString(p)).apply();
+    MoodStatusService.failure="";
+    android.content.Intent i=new android.content.Intent(this,MoodStatusService.class).setAction(MoodStatusService.START);
+    i.putExtra("id",t.id).putExtra("text",t.payload()).putExtra("host",h).putExtra("port",p).putExtra("clock",showQuestClock);
+    startForegroundService(i);quickStatus.setText("Starting Quest background status…");
+    handler.postDelayed(()->syncQuestMood(true),650);
+   }catch(Exception e){stopMood("Could not start Quest status: "+e.getMessage());}
+  }else{sendInternal(t.payload(),quickStatus,true,true);handler.postDelayed(moodTimer,3000);}
  }
  void stopMood(String msg){
-  handler.removeCallbacks(moodTimer);activeMood=null;activeMoodTarget=null;
+  handler.removeCallbacks(moodTimer);activeMood=null;activeMoodTarget=null;quickReply="";quickReplyUntil=0;
+  if(BuildConfig.QUEST_EDITION)stopService(new android.content.Intent(this,MoodStatusService.class));
   if(quickStatus!=null)quickStatus.setText(msg);renderQuick();
  }
- @Override protected void onStop(){if(activeMood!=null)stopMood("Mood refresh stopped when VelaVoice went to the background.");super.onStop();}
+ void syncQuestMood(boolean report){
+  if(!BuildConfig.QUEST_EDITION||quickRows==null)return;
+  MoodStatusService.Session s=MoodStatusService.active;
+  activeMood=null;activeMoodTarget=null;
+  if(s!=null){
+   for(QuickTile t:quickTiles)if(t.id.equals(s.id)){activeMood=t;activeMoodTarget=s.host+":"+s.port;break;}
+  }
+  if(!MoodStatusService.failure.isEmpty())quickStatus.setText(MoodStatusService.failure);
+  else if(report)quickStatus.setText(activeMood==null?"Quest background status is off.":"Quest background status is on. Switch to VRChat to try it.");
+  renderQuick();
+ }
+ @Override protected void onResume(){super.onResume();syncQuestMood(false);}
+ @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)syncQuestMood(false);}
+ @Override protected void onStop(){if(!BuildConfig.QUEST_EDITION&&activeMood!=null)stopMood("Mood refresh stopped when VelaVoice went to the background.");super.onStop();}
  boolean dark;
  int ink(){return dark?0xffe3f3eb:0xff173d31;}
  int muted(){return dark?0xffa8c3b6:0xff526e65;}
@@ -141,5 +184,23 @@ public class MainActivity extends Activity{
  void render(){phrases.removeAllViews();LinearLayout row=null;int index=0;int columns=BuildConfig.QUEST_EDITION?3:(getResources().getConfiguration().screenWidthDp>=600?3:2);int[] colors=dark?new int[]{0xff254537,0xff243b50,0xff48382d,0xff3e3450}:new int[]{0xffe5f5ec,0xffe8f0fa,0xfffaeee5,0xfff1eafa};for(String s:items){if(s.isEmpty())continue;Button b=new Button(this);b.setText(s);style(b,false);b.setMinHeight(dp(BuildConfig.QUEST_EDITION?132:100));b.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);b.setBackground(shape(colors[index%colors.length],20));b.setOnClickListener(v->send(s));b.setOnLongClickListener(v->{new android.app.AlertDialog.Builder(this).setMessage("Remove phrase?").setPositiveButton("Remove",(d,w)->{items.remove(s);save();}).setNegativeButton("Cancel",null).show();return true;});if(index%columns==0){row=new LinearLayout(this);row.setOrientation(0);phrases.addView(row,new LinearLayout.LayoutParams(-1,-2));}LinearLayout.LayoutParams tile=new LinearLayout.LayoutParams(0,-2,1f);tile.setMargins(dp(4),dp(4),dp(4),dp(4));row.addView(b,tile);index++;}}
  static void osc(ByteArrayOutputStream out,String s)throws IOException{out.write(s.getBytes(StandardCharsets.UTF_8));out.write(0);while(out.size()%4!=0)out.write(0);}
  void send(String s){sendInternal(s,status,false,true);}
- void sendInternal(String s,TextView output,boolean moodUpdate,boolean report){if(!moodUpdate)lastManual=android.os.SystemClock.elapsedRealtime();String h=host.getText().toString().trim(),p=port.getText().toString();if(h.isEmpty()||s.trim().isEmpty()||s.codePointCount(0,s.length())>144||s.indexOf(0)>=0){if(report)output.setText("Enter IP and a message up to 144 characters.");return;}int n;try{n=Integer.parseInt(p);if(n<1||n>65535)throw new Exception();}catch(Exception e){if(report)output.setText("Invalid port");return;}if(android.os.SystemClock.elapsedRealtime()-last<1500){if(report)output.setText("Please wait before sending again.");return;}last=android.os.SystemClock.elapsedRealtime();prefs.edit().putString("host",h).putString(questTarget?"questHost":"pcHost",h).putString("port",p).apply();new Thread(()->{try(DatagramSocket socket=new DatagramSocket()){ByteArrayOutputStream out=new ByteArrayOutputStream();osc(out,"/chatbox/input");osc(out,",sTF");osc(out,s);byte[] data=out.toByteArray();socket.send(new DatagramPacket(data,data.length,InetAddress.getByName(h),n));if(report)runOnUiThread(()->output.setText("Sent to network. Check VRChat."));}catch(Exception e){if(report)runOnUiThread(()->output.setText("Send failed: "+e.getMessage()));}}).start();}
+ void sendInternal(String s,TextView output,boolean moodUpdate,boolean report){sendInternal(s,output,moodUpdate,report,true);}
+ void sendInternal(String s,TextView output,boolean moodUpdate,boolean report,boolean mayRetry){if(!moodUpdate)lastManual=android.os.SystemClock.elapsedRealtime();String h=host.getText().toString().trim(),p=port.getText().toString();if(h.isEmpty()||s.trim().isEmpty()||s.codePointCount(0,s.length())>144||s.indexOf(0)>=0){if(report)output.setText("Enter IP and a message up to 144 characters.");return;}int n;try{n=Integer.parseInt(p);if(n<1||n>65535)throw new Exception();}catch(Exception e){if(report)output.setText("Invalid port");return;}String route=h+":"+n;
+ QuickTile current=!moodUpdate&&route.equals(activeMoodTarget)?activeMood:null;
+ if(BuildConfig.QUEST_EDITION&&current!=null){
+  try{
+   android.content.Intent i=new android.content.Intent(this,MoodStatusService.class).setAction(MoodStatusService.REPLY);
+   i.putExtra("id",current.id).putExtra("text",s).putExtra("host",h).putExtra("port",n);startService(i);
+   if(report)output.setText("Reply queued below your mood status.");
+  }catch(Exception e){if(report)output.setText("Could not send reply: "+e.getMessage());}
+  return;
+ }
+ long gap=android.os.SystemClock.elapsedRealtime()-last;
+ if(gap<1500){
+  if(current!=null&&mayRetry){handler.postDelayed(()->{if(activeMood==current&&route.equals(moodTarget()))sendInternal(s,output,false,report,false);},1550-gap);return;}
+  if(report)output.setText("Please wait before sending again.");return;
+ }
+ last=android.os.SystemClock.elapsedRealtime();
+ final String payload=current==null?s:MoodStatusService.layered(current.payload(),s);
+ if(current!=null){quickReply=s;quickReplyUntil=last+8500;}prefs.edit().putString("host",h).putString(questTarget?"questHost":"pcHost",h).putString("port",p).apply();new Thread(()->{try(DatagramSocket socket=new DatagramSocket()){ByteArrayOutputStream out=new ByteArrayOutputStream();osc(out,"/chatbox/input");osc(out,",sTF");osc(out,payload);byte[] data=out.toByteArray();socket.send(new DatagramPacket(data,data.length,InetAddress.getByName(h),n));if(report)runOnUiThread(()->output.setText("Sent to network. Check VRChat."));}catch(Exception e){if(report)runOnUiThread(()->output.setText("Send failed: "+e.getMessage()));}}).start();}
 }
