@@ -8,7 +8,7 @@ on:
       - 'mobile/**'
       - '.github/workflows/velavoice.yml'
 concurrency:
-  group: velavoice-release
+  group: ${{ github.ref_name == 'main' && 'velavoice-release' || format('velavoice-preview-{0}', github.run_id) }}
   cancel-in-progress: false
 permissions:
   contents: read
@@ -58,17 +58,17 @@ jobs:
           gradle-version: '8.9'
       - run: gradle -p mobile/android assemblePhoneDebug assembleQuestDebug
       - run: |
-          cp mobile/android/app/build/outputs/apk/phone/debug/app-phone-debug.apk VelaVoice-Android-2.0.0.apk
-          cp mobile/android/app/build/outputs/apk/quest/debug/app-quest-debug.apk VelaVoice-Quest-2.0.0.apk
+          cp mobile/android/app/build/outputs/apk/phone/debug/app-phone-debug.apk VelaVoice-Android-2.1.0-beta.1.apk
+          cp mobile/android/app/build/outputs/apk/quest/debug/app-quest-debug.apk VelaVoice-Quest-2.1.0-beta.1.apk
       - uses: actions/upload-artifact@v4
         with:
           name: VelaVoice-Android
-          path: VelaVoice-Android-2.0.0.apk
+          path: VelaVoice-Android-2.1.0-beta.1.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: VelaVoice-Quest
-          path: VelaVoice-Quest-2.0.0.apk
+          path: VelaVoice-Quest-2.1.0-beta.1.apk
           if-no-files-found: error
   ios:
     runs-on: macos-15
@@ -83,12 +83,89 @@ jobs:
           node desktop/generate-icons.cjs ios Payload/VelaVoice.app
           chmod +x Payload/VelaVoice.app/VelaVoice
           plutil -lint Payload/VelaVoice.app/Info.plist
-          zip -qr VelaVoice-2.0.0.ipa Payload
+          zip -qr VelaVoice-iPhone-2.1.0-beta.1-unsigned.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
           name: VelaVoice-iOS
-          path: VelaVoice-2.0.0.ipa
+          path: VelaVoice-iPhone-2.1.0-beta.1-unsigned.ipa
           if-no-files-found: error
+  preview_mobile:
+    if: github.ref_name == 'feature/quick-board'
+    needs: [android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: VelaVoice-Quest
+          path: packages
+      - uses: actions/download-artifact@v4
+        with:
+          name: VelaVoice-Android
+          path: packages
+      - name: Publish the separate Quick Board prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v2.1.0-beta.1"
+          android=packages/VelaVoice-Android-2.1.0-beta.1.apk
+          quest=packages/VelaVoice-Quest-2.1.0-beta.1.apk
+          test -s "$android" && test -s "$quest"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+            gh release upload "$tag" "$android" "$quest" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$tag" "$quest" "$android" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "VelaVoice 2.1.0 Beta 1 · Quick Board" --notes "Separate preview: editable Quick Board, more statuses, two-line replies, and experimental Quest clock/background refresh. Android and Quest APKs are debug-signed. The unsigned iPhone IPA and desktop installers are attached after their builders finish. Quest background behavior needs real-headset testing. Stable VelaVoice 2.0.0 remains unchanged."
+          fi
+  preview_iphone:
+    if: github.ref_name == 'feature/quick-board'
+    needs: [preview_mobile, ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: VelaVoice-iOS
+          path: packages
+      - name: Attach iPhone preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v2.1.0-beta.1"
+          ipa=packages/VelaVoice-iPhone-2.1.0-beta.1-unsigned.ipa
+          test -s "$ipa"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          gh release upload "$tag" "$ipa" --repo "$GITHUB_REPOSITORY" --clobber
+  preview_desktop:
+    if: github.ref_name == 'feature/quick-board'
+    needs: [preview_mobile, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: VelaVoice-*
+          merge-multiple: true
+          path: packages
+      - name: Attach the desktop previews
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v2.1.0-beta.1"
+          if [ -f "packages/VelaVoice Setup 2.1.0-beta.1.exe" ]; then
+            mv "packages/VelaVoice Setup 2.1.0-beta.1.exe" "packages/VelaVoice.Setup.2.1.0-beta.1.exe"
+          fi
+          for file in VelaVoice-2.1.0-beta.1-arm64.dmg VelaVoice.Setup.2.1.0-beta.1.exe VelaVoice-2.1.0-beta.1.AppImage; do
+            test -s "packages/$file"
+          done
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          gh release upload "$tag" packages/*.dmg packages/*.exe packages/*.AppImage --repo "$GITHUB_REPOSITORY" --clobber
   release:
     if: github.ref == 'refs/heads/main'
     needs: [build, android, ios]
@@ -108,6 +185,10 @@ jobs:
         run: |
           set -euo pipefail
           tag="v2.0.0"
+          if [ "$(node -p 'require("./desktop/package.json").version')" != "2.0.0" ]; then
+            echo "Preview sources cannot publish the stable tag."
+            exit 0
+          fi
           # Electron Builder uses spaces in the local Windows installer name.
           if [ -f "packages/VelaVoice Setup 2.0.0.exe" ]; then
             mv "packages/VelaVoice Setup 2.0.0.exe" "packages/VelaVoice.Setup.2.0.0.exe"

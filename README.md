@@ -25,7 +25,9 @@ The official stable release is available for all six editions. [Release notes](h
 - System, light and dark appearance, emerald styling.
 - Separate experimental Quest 2D companion (not a native VR overlay).
 
-## Quick Board preview
+## Quick Board preview — 2.1.0 Beta 1
+
+[Preview downloads in GitHub Releases](https://github.com/y2kbeatzz-dot/VelaVoice/releases/tag/v2.1.0-beta.1). Stable 2.0.0 downloads above are unchanged.
 
 - Tap a quick reply (Yes, Maybe, No, Thank you, I don’t know, I’m sorry) to send it once. While a mood is active, the mood stays on line one and the reply appears on line two for about eight seconds.
 - Tap a mood (Great day, Good day, Doing okay, Rough day, Need space) to refresh that message silently in the VRChat Chatbox. Other people can see it if they have Chatboxes enabled. This doesn’t change your profile status.
