@@ -1,5 +1,6 @@
 import SwiftUI
 import Network
+import Combine
 
 import Foundation
 import Darwin
@@ -56,7 +57,109 @@ final class VoiceDiscovery: NSObject, ObservableObject, NetServiceBrowserDelegat
 @main struct VelaVoiceApp: App {
  var body: some Scene { WindowGroup { ContentView() } }
 }
+private struct MoodTile: Codable, Identifiable {
+ let id: String
+ var label: String
+ var emoji: String
+ var message: String
+ let mood: Bool
+ var payload: String { [emoji,message].map { $0.trimmingCharacters(in:.whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator:" ") }
+ var valid: Bool { !label.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && !message.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && label.count <= 40 && emoji.count <= 8 && payload.unicodeScalars.count <= 144 && payload.components(separatedBy:"\n").count <= 9 && !payload.contains("\0") }
+ static let starters: [MoodTile] = [
+  MoodTile(id:"yes",label:"Yes",emoji:"✅",message:"Yes.",mood:false),
+  MoodTile(id:"maybe",label:"Maybe",emoji:"🤔",message:"Maybe.",mood:false),
+  MoodTile(id:"no",label:"No",emoji:"❌",message:"No.",mood:false),
+  MoodTile(id:"thanks",label:"Thank you",emoji:"💚",message:"Thank you!",mood:false),
+  MoodTile(id:"unsure",label:"I don’t know",emoji:"🤷",message:"I don’t know.",mood:false),
+  MoodTile(id:"sorry",label:"I’m sorry",emoji:"🙏",message:"I’m sorry.",mood:false),
+  MoodTile(id:"great",label:"Great day",emoji:"😄",message:"I’m having a great day.",mood:true),
+  MoodTile(id:"good",label:"Good day",emoji:"🙂",message:"I’m having a good day.",mood:true),
+  MoodTile(id:"okay",label:"Doing okay",emoji:"😐",message:"I’m doing okay.",mood:true),
+  MoodTile(id:"rough",label:"Rough day",emoji:"😔",message:"I’m having a rough day.",mood:true),
+  MoodTile(id:"space",label:"Need space",emoji:"🫶",message:"I need a little space right now.",mood:true)
+ ]
+}
+private struct MoodEditor: View {
+ @Environment(\.dismiss) private var dismiss
+ @State var tile: MoodTile
+ let save: (MoodTile) -> Void
+ var body: some View {
+  NavigationStack {
+   Form {
+    TextField("Button label", text:$tile.label)
+    TextField("Emoji (optional)", text:$tile.emoji)
+    TextField("Chatbox message", text:$tile.message, axis:.vertical).lineLimit(2...6)
+    Text("\(tile.payload.unicodeScalars.count) / 144 characters").font(.caption).foregroundStyle(.secondary)
+   }.navigationTitle("Edit tile").toolbar {
+    ToolbarItem(placement:.cancellationAction){Button("Cancel"){dismiss()}}
+    ToolbarItem(placement:.confirmationAction){Button("Save"){save(tile);dismiss()}.disabled(!tile.valid)}
+   }
+  }
+ }
+}
 struct ContentView: View {
+ @Environment(\.scenePhase) private var scenePhase
+ @AppStorage("vela.quickBoard.v1") private var quickBoardData = ""
+ @State private var quickEditing = false
+ @State private var editingTile: MoodTile?
+ @State private var activeMood: String?
+ @State private var activeMoodTarget: String?
+ @State private var lastManual = Date.distantPast
+ @State private var quickFeedback = ""
+ private let moodTick = Timer.publish(every:3,on:.main,in:.common).autoconnect()
+ private var quickTiles: [MoodTile] {
+  let stored = (try? JSONDecoder().decode([MoodTile].self,from:Data(quickBoardData.utf8))) ?? []
+  return MoodTile.starters.map { base in
+   guard let edit=stored.first(where:{$0.id==base.id && $0.valid}) else { return base }
+   return MoodTile(id:base.id,label:edit.label,emoji:edit.emoji,message:edit.message,mood:base.mood)
+  }
+ }
+ private func stopMood(_ feedback: String = "Mood refresh stopped. The last message will expire.") {
+  activeMood=nil;activeMoodTarget=nil;quickFeedback=feedback
+ }
+ private func saveTile(_ tile: MoodTile) {
+  guard tile.valid, let data=try? JSONEncoder().encode(quickTiles.map{$0.id==tile.id ? tile : $0}) else { return }
+  if activeMood==tile.id { stopMood() }
+  quickBoardData=String(decoding:data,as:UTF8.self);quickFeedback="Tile saved."
+ }
+ private func selectTile(_ tile: MoodTile) {
+  if quickEditing { editingTile=tile;return }
+  if !tile.mood { send(tile.payload,quick:true);return }
+  guard !host.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty, let p=UInt16(port),p>0 else { quickFeedback="Enter a VRChat IP and port first.";return }
+  activeMood=tile.id;activeMoodTarget="\(host):\(port)"
+  send(tile.payload,quick:true,isMood:true)
+ }
+ private func refreshMood() {
+  guard scenePhase == .active, let id=activeMood, let tile=quickTiles.first(where:{$0.id==id}), Date().timeIntervalSince(lastManual)>=8.5 else { return }
+  guard activeMoodTarget=="\(host):\(port)" else { stopMood("Connection changed. Choose a mood again.");return }
+  send(tile.payload,quick:true,isMood:true,report:false)
+ }
+ private func quickGrid(_ isMood: Bool) -> some View {
+  LazyVGrid(columns:[GridItem(.adaptive(minimum:87),spacing:7)],spacing:7) {
+   ForEach(quickTiles.filter{$0.mood==isMood}) { tile in
+    Button { selectTile(tile) } label: {
+     VStack(spacing:2) {
+      if !tile.emoji.isEmpty { Text(tile.emoji).font(.body).accessibilityHidden(true) }
+      Text(tile.label).font(.caption.weight(.semibold)).multilineTextAlignment(.center)
+     }.frame(maxWidth:.infinity,minHeight:44).padding(.horizontal,4).padding(.vertical,3)
+     .foregroundStyle(.primary).background(emerald.opacity(activeMood==tile.id ? 0.28 : 0.12),in:RoundedRectangle(cornerRadius:12))
+    }.buttonStyle(.plain)
+     .accessibilityLabel(quickEditing ? "Edit " + tile.label : (tile.mood ? "Set mood status: " : "Send reply: ") + tile.label)
+   }
+  }
+ }
+ private var quickBoard: some View {
+  VStack(alignment:.leading,spacing:8) {
+   HStack { Text("Quick Board").font(.title3.bold());Spacer();Button(quickEditing ? "Done editing" : "Edit tiles"){quickEditing.toggle()} }
+   Text("Quick replies").font(.caption.bold());quickGrid(false)
+   Text("How I’m doing").font(.caption.bold());quickGrid(true)
+   Button("Stop mood status"){stopMood()}.disabled(activeMood==nil)
+   if let id=activeMood,let tile=quickTiles.first(where:{$0.id==id}) { Text("Mood status on: " + tile.payload).font(.caption) }
+   if !quickFeedback.isEmpty { Text(quickFeedback).font(.caption).foregroundStyle(.secondary) }
+   Text("Replies send once. Mood refreshes while VelaVoice is open in front.").font(.caption).foregroundStyle(.secondary)
+  }.padding(14).background(.regularMaterial,in:RoundedRectangle(cornerRadius:20))
+ }
+
  @Environment(\.colorScheme) private var colorScheme
  @AppStorage("appearance") private var appearance = "system"
  var emerald: Color { colorScheme == .dark ? Color(red:0.32,green:0.78,blue:0.59) : Color(red:0.03,green:0.46,blue:0.33) }
@@ -80,15 +183,17 @@ struct ContentView: View {
  @State var last = Date.distantPast
  @State var connection: NWConnection?
  func osc(_ s: String) -> Data { var d = Data(s.utf8); d.append(0); while d.count % 4 != 0 { d.append(0) }; return d }
- func send(_ text: String) {
-  guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.count <= 144, !text.contains("\0"), let p = UInt16(port), p > 0, !host.isEmpty else { status = "Enter a VRChat IP, valid port and message up to 144 characters."; return }
-  guard Date().timeIntervalSince(last) >= 1.5 else { status = "Please wait before sending again."; return }
+ func send(_ text: String, quick: Bool = false, isMood: Bool = false, report: Bool = true) {
+  if !isMood { lastManual=Date() }
+  func feedback(_ value: String) { if report { if quick { quickFeedback=value } else { status=value } } }
+  guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.count <= 144, !text.contains("\0"), let p = UInt16(port), p > 0, !host.isEmpty else { feedback("Enter a VRChat IP, valid port and message up to 144 characters."); return }
+  guard Date().timeIntervalSince(last) >= 1.5 else { feedback("Please wait before sending again."); return }
   last = Date()
   let c = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue:p)!, using: .udp)
   connection?.cancel(); connection = c
   let data = osc("/chatbox/input") + osc(",sTF") + osc(text)
   c.start(queue: .global())
-  c.send(content: data, completion: .contentProcessed { error in DispatchQueue.main.async { status = error?.localizedDescription ?? "Sent to network. Check VRChat."; c.cancel() } })
+  c.send(content: data, completion: .contentProcessed { error in DispatchQueue.main.async { feedback(error?.localizedDescription ?? "Sent to network. Check VRChat."); c.cancel() } })
  }
  var body: some View {
   NavigationStack {
@@ -120,6 +225,7 @@ struct ContentView: View {
       TextField(questTarget ? "Quest headset IP address" : "VRChat PC IP address",text:$host).textFieldStyle(.roundedBorder).autocorrectionDisabled().textInputAutocapitalization(.never)
       TextField("OSC port",text:$port).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
      }.padding(18).background(.regularMaterial,in:RoundedRectangle(cornerRadius:24))
+     quickBoard
      VStack(alignment:.leading,spacing:12) {
       HStack { Text("What would you like to say?").font(.title3.bold()); Spacer(); Button(editing ? "Done" : "Edit") { editing.toggle() } }
       Text("Choose a phrase to send to VRChat.").font(.subheadline).foregroundStyle(.secondary)
@@ -152,6 +258,11 @@ struct ContentView: View {
     }.padding()
    }.background(LinearGradient(colors:[emerald.opacity(0.14),Color.clear],startPoint:.topLeading,endPoint:.bottomTrailing)).navigationTitle("VelaVoice").navigationBarTitleDisplayMode(.inline)
   }.preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil).tint(emerald).onDisappear { discovery.stop() }
+  .onReceive(moodTick){ _ in refreshMood() }
+  .onChange(of:scenePhase){_,phase in if phase == .background && activeMood != nil { stopMood("Mood refresh stopped when VelaVoice went to the background.") } }
+  .onChange(of:host){_,_ in if activeMood != nil { stopMood("Connection changed. Choose a mood again.") } }
+  .onChange(of:port){_,_ in if activeMood != nil { stopMood("Connection changed. Choose a mood again.") } }
+  .sheet(item:$editingTile){ tile in MoodEditor(tile:tile,save:saveTile) }
   .sheet(isPresented:$showCreator) { NavigationStack { ScrollView { VStack(alignment:.leading,spacing:20) {
     Image(systemName:"bubble.left.and.bubble.right.fill").font(.system(size:54)).foregroundStyle(.white).frame(width:96,height:96).background(solidEmerald,in:RoundedRectangle(cornerRadius:28))
     Text("Ksyusha (Ксюша)").font(.largeTitle.bold())

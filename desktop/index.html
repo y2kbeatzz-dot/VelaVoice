@@ -21,7 +21,37 @@
 :root[data-theme="dark"] #phrases>div>button:nth-child(2){background:#192b23;color:var(--ink)}
 :root[data-theme="dark"] #status:not(:empty){background:#254537}
 :root[data-theme="dark"] :focus-visible{outline-color:#8be5bf}
+
+.quick-board .qb-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(91px,1fr));gap:7px}
+.quick-board .qb-row button{min-height:44px;padding:6px;font-weight:650;overflow-wrap:anywhere}
+.quick-board .qb-row button[aria-pressed="true"]{border:2px solid var(--accent);font-weight:800}
+.quick-board .qb-emoji{display:block;font-size:1.15em}
+.quick-board h3{margin:12px 0 6px;font-size:inherit}
+.quick-board p{margin:7px 0}
+#qb-editor{color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:20px;width:min(95%,420px);max-height:90dvh;overflow:auto}
+#qb-editor::backdrop{background:#06130da0}
+#qb-editor .actions{margin-top:12px}
 </style></head><body><main><header><div class="brand"><div class="mark" aria-hidden="true"><svg width="32" height="32" viewBox="0 0 108 108"><path fill="white" d="M28 30H80Q88 30 88 38V64Q88 72 80 72H52L36 84V72H28Q20 72 20 64V38Q20 30 28 30Z"/><path fill="#087654" d="M37 46H43V58H37Z M51 40H57V64H51Z M65 46H71V58H65Z"/></svg></div><div><div class="eyebrow">Your words, your way.</div><h1>VelaVoice</h1></div></div><div class="muted">VRChat companion</div></header>
-<div class="layout"><div class="stack"><section class="panel board"><div class="heading"><div><div class="eyebrow">Communication board</div><h2>What would you like to say?</h2></div><button id="edit" aria-pressed="false">Edit phrases</button></div><p class="muted">Tap a phrase to send it to your VRChat chatbox.</p><div id="phrases"></div></section>
+<div class="layout"><div class="stack">
+<section class="panel quick-board" aria-labelledby="qb-title">
+ <div class="heading"><h2 id="qb-title">Quick Board</h2><button id="qb-edit" type="button" aria-pressed="false">Edit tiles</button></div>
+ <p id="qb-help" class="muted">Tap a reply to send once. Choose a mood to keep it in the VRChat Chatbox until you stop it.</p>
+ <h3>Quick replies</h3><div id="qb-replies" class="qb-row"></div>
+ <h3>How I’m doing</h3><div id="qb-moods" class="qb-row"></div>
+ <div class="actions"><button type="button" id="qb-stop" disabled>Stop mood status</button></div>
+ <p id="qb-active" class="muted" aria-live="polite"></p><p id="qb-feedback" role="status" class="muted"></p>
+</section>
+<section class="panel board"><div class="heading"><div><div class="eyebrow">Communication board</div><h2>What would you like to say?</h2></div><button id="edit" aria-pressed="false">Edit phrases</button></div><p class="muted">Tap a phrase to send it to your VRChat chatbox.</p><div id="phrases"></div></section>
 <section class="panel"><div class="heading"><h2>Say something else</h2><small id="count">0 / 144</small></div><label for="message">Your message</label><textarea id="message" maxlength="144" rows="3" placeholder="What would you like to say?"></textarea><div class="actions"><button class="primary" id="send">Send to VRChat</button><button id="add">Save as phrase</button></div><p id="status" role="status" aria-live="polite"></p></section></div>
-<aside class="stack"><section class="panel"><div class="eyebrow">Local network</div><h2>Connect to VRChat</h2><p class="muted">Enable OSC in VRChat. Use the same Wi-Fi for remote devices.</p><label>VRChat IPv4<input id="host" value="127.0.0.1"></label><label>OSC port<input id="port" type="number" value="9000" min="1" max="65535"></label><p style="margin-top:14px"><button class="primary wide" id="discover">Find VRChat on Wi-Fi</button></p><div id="devices" aria-live="polite"></div></section><section class="panel"><h2>Accessibility</h2><label>Appearance<select id="theme"><option value="system">Match system</option><option value="light">Light</option><option value="dark">Dark</option></select></label><label>Text size<select id="textsize"><option value="17">Default</option><option value="20">Large</option><option value="24">Extra large</option></select></label><label style="display:flex;align-items:center;gap:10px"><input id="motion" type="checkbox" style="width:auto;min-height:auto;margin:0"> Reduce motion</label></section></aside></div><footer><details class="panel"><summary style="cursor:pointer;font-weight:700;font-size:15px;color:var(--ink)">Meet the creator · Ksyusha (Ксюша)</summary><div style="padding-top:16px"><div class="eyebrow">Creator &amp; developer</div><h2 style="font-size:24px;color:var(--ink)">Ksyusha (Ксюша)</h2><p>Your words, your way. An independent accessibility companion for VRChat.</p><p style="margin-top:8px">VelaVoice 2.0.0 · Open source project: github.com/y2kbeatzz-dot/VelaVoice</p></div></details></footer></main><script src="renderer.js"></script></body></html>
+<aside class="stack"><section class="panel"><div class="eyebrow">Local network</div><h2>Connect to VRChat</h2><p class="muted">Enable OSC in VRChat. Use the same Wi-Fi for remote devices.</p><label>VRChat IPv4<input id="host" value="127.0.0.1"></label><label>OSC port<input id="port" type="number" value="9000" min="1" max="65535"></label><p style="margin-top:14px"><button class="primary wide" id="discover">Find VRChat on Wi-Fi</button></p><div id="devices" aria-live="polite"></div></section><section class="panel"><h2>Accessibility</h2><label>Appearance<select id="theme"><option value="system">Match system</option><option value="light">Light</option><option value="dark">Dark</option></select></label><label>Text size<select id="textsize"><option value="17">Default</option><option value="20">Large</option><option value="24">Extra large</option></select></label><label style="display:flex;align-items:center;gap:10px"><input id="motion" type="checkbox" style="width:auto;min-height:auto;margin:0"> Reduce motion</label></section></aside></div><footer><details class="panel"><summary style="cursor:pointer;font-weight:700;font-size:15px;color:var(--ink)">Meet the creator · Ksyusha (Ксюша)</summary><div style="padding-top:16px"><div class="eyebrow">Creator &amp; developer</div><h2 style="font-size:24px;color:var(--ink)">Ksyusha (Ксюша)</h2><p>Your words, your way. An independent accessibility companion for VRChat.</p><p style="margin-top:8px">VelaVoice 2.0.0 · Open source project: github.com/y2kbeatzz-dot/VelaVoice</p></div></details></footer></main>
+<dialog id="qb-editor" aria-labelledby="qb-editor-title">
+ <form id="qb-form">
+  <h2 id="qb-editor-title">Edit tile</h2>
+  <label>Label<input id="qb-label" maxlength="40" required></label>
+  <label>Emoji (optional)<input id="qb-emoji" maxlength="24"></label>
+  <label>Chatbox message<textarea id="qb-message" rows="3" maxlength="288" required></textarea></label>
+  <p id="qb-limit" role="status" class="muted"></p>
+  <div class="actions"><button class="primary" type="submit">Save tile</button><button id="qb-cancel" type="button">Cancel</button></div>
+ </form>
+</dialog>
+<script src="renderer.js"></script><script src="quick-board.js"></script></body></html>

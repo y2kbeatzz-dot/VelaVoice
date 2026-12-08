@@ -25,6 +25,13 @@ The official stable release is available for all six editions. [Release notes](h
 - System, light and dark appearance, emerald styling.
 - Separate experimental Quest 2D companion (not a native VR overlay).
 
+## Quick Board preview
+
+- Tap a quick reply (Yes, Maybe, No, Thank you, I don’t know, I’m sorry) to send it once.
+- Tap a mood (Great day, Good day, Doing okay, Rough day, Need space) to refresh that message silently in the VRChat Chatbox. Other people can see it if they have Chatboxes enabled. This doesn’t change your profile status.
+- Stop mood status ends the refresh; the message expires on its own. On mobile, switching apps or putting VelaVoice in the background stops refresh. On Quest, use the phone companion alongside VRChat for a sustained status, not the experimental headset app in the background.
+- Edit tiles changes the label, emoji, or text without sending anything. The board remembers edits locally. A new launch never resumes a previously shared mood.
+
 ## Installation and connection
 
 See the [website](https://y2kbeatzz-dot.github.io/VelaVoice/) for details. Enable OSC in VRChat, put devices on the same local network, choose discovery or enter the host IP and port 9000, and send a phrase to verify receipt.

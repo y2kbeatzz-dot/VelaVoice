@@ -2,7 +2,7 @@ name: VelaVoice all-platform release
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, feature/quick-board]
     paths:
       - 'desktop/**'
       - 'mobile/**'
@@ -30,6 +30,7 @@ jobs:
       - run: npm install
       - run: node --check main.cjs
       - run: node --check renderer.js
+      - run: node --check quick-board.js && node --test quick-board.test.cjs
       - run: npm run dist -- --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'

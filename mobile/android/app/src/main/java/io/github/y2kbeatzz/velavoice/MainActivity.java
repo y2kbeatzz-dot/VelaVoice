@@ -2,6 +2,121 @@ package io.github.y2kbeatzz.velavoice;
 import android.app.Activity;import android.net.nsd.*;import android.os.Handler;import android.os.Looper;import android.graphics.Color;import android.graphics.Typeface;import android.graphics.drawable.GradientDrawable;import android.os.Bundle;import android.content.SharedPreferences;import android.widget.*;import android.view.View;import java.net.*;import java.io.*;import java.nio.charset.StandardCharsets;import java.util.*;
 public class MainActivity extends Activity{
  EditText host,port,message; TextView status, networkStatus, targetTitle; boolean questTarget; Button questButton, pcButton; LinearLayout phrases; SharedPreferences prefs; ArrayList<String> items; long last; NsdManager nsd; NsdManager.DiscoveryListener listener; Handler handler=new Handler(Looper.getMainLooper()); LinearLayout devices; Button scan; final ArrayDeque<NsdServiceInfo> queue=new ArrayDeque<>(); final Set<String> seen=new HashSet<>(); boolean resolving; int generation;
+ static final class QuickTile {
+  final String id; final boolean mood;
+  String label,emoji,message;
+  QuickTile(String id,String label,String emoji,String message,boolean mood){this.id=id;this.label=label;this.emoji=emoji;this.message=message;this.mood=mood;}
+  String payload(){return (emoji.trim().isEmpty()?"":emoji.trim()+" ")+message.trim();}
+ }
+ final QuickTile[] quickTiles={
+  new QuickTile("yes","Yes","✅","Yes.",false),
+  new QuickTile("maybe","Maybe","🤔","Maybe.",false),
+  new QuickTile("no","No","❌","No.",false),
+  new QuickTile("thanks","Thank you","💚","Thank you!",false),
+  new QuickTile("unsure","I don’t know","🤷","I don’t know.",false),
+  new QuickTile("sorry","I’m sorry","🙏","I’m sorry.",false),
+  new QuickTile("great","Great day","😄","I’m having a great day.",true),
+  new QuickTile("good","Good day","🙂","I’m having a good day.",true),
+  new QuickTile("okay","Doing okay","😐","I’m doing okay.",true),
+  new QuickTile("rough","Rough day","😔","I’m having a rough day.",true),
+  new QuickTile("space","Need space","🫶","I need a little space right now.",true)
+ };
+ boolean quickEditing=false;
+ LinearLayout quickRows;
+ TextView quickStatus,quickActive;
+ Button quickEdit,quickStop;
+ QuickTile activeMood;
+ String activeMoodTarget;
+ long lastManual=0;
+ final Runnable moodTimer=new Runnable(){public void run(){
+  if(activeMood==null)return;
+  if(!moodTarget().equals(activeMoodTarget)){stopMood("Connection changed. Choose a mood again.");return;}
+  if(android.os.SystemClock.elapsedRealtime()-lastManual>=8500)sendInternal(activeMood.payload(),quickStatus,true,false);
+  handler.postDelayed(this,3000);
+ }};
+ String moodTarget(){return host.getText().toString().trim()+":"+port.getText().toString();}
+ boolean validQuick(String label,String emoji,String message){
+  String p=(emoji.trim().isEmpty()?"":emoji.trim()+" ")+message.trim();
+  return !label.trim().isEmpty() && label.codePointCount(0,label.length())<=40 && emoji.codePointCount(0,emoji.length())<=24 && !message.trim().isEmpty() && p.codePointCount(0,p.length())<=144 && p.split("\n",-1).length<=9 && p.indexOf(0)<0;
+ }
+ void readQuick(){
+  try{
+   org.json.JSONObject json=new org.json.JSONObject(prefs.getString("vela.quickBoard.v1","{}"));
+   for(QuickTile t:quickTiles){
+    org.json.JSONObject o=json.optJSONObject(t.id);if(o==null)continue;
+    String label=o.optString("label",t.label),emoji=o.optString("emoji",t.emoji),message=o.optString("message",t.message);
+    if(validQuick(label,emoji,message)){t.label=label;t.emoji=emoji;t.message=message;}
+   }
+  }catch(org.json.JSONException ignored){}
+ }
+ TextView quickText(String title,boolean bold){
+  TextView n=new TextView(this);n.setText(title);n.setTextColor(ink());n.setTextSize(bold?17:14);
+  if(bold)n.setTypeface(null,Typeface.BOLD);return n;
+ }
+ void addQuickBoard(LinearLayout root){
+  readQuick();
+  LinearLayout card=new LinearLayout(this);card.setOrientation(1);card.setPadding(dp(12),dp(12),dp(12),dp(12));card.setBackground(shape(surface(),18));
+  card.addView(quickText("Quick Board",true));
+  quickEdit=new Button(this);style(quickEdit,false);quickEdit.setMinHeight(dp(44));quickEdit.setOnClickListener(v->{quickEditing=!quickEditing;renderQuick();});card.addView(quickEdit);
+  quickRows=new LinearLayout(this);quickRows.setOrientation(1);card.addView(quickRows);
+  quickStop=new Button(this);quickStop.setText("Stop mood status");style(quickStop,false);quickStop.setMinHeight(dp(44));quickStop.setOnClickListener(v->stopMood("Mood refresh stopped. The last message will expire."));card.addView(quickStop);
+  quickActive=quickText("",false);quickStatus=quickText("",false);quickStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+  card.addView(quickActive);card.addView(quickStatus);card.addView(quickText("Replies send once. Mood refreshes while VelaVoice is in front.",false));
+  root.addView(card);renderQuick();
+ }
+ void renderQuick(){
+  if(quickRows==null)return;
+  quickRows.removeAllViews();quickEdit.setText(quickEditing?"Done editing":"Edit tiles");
+  for(boolean mood:new boolean[]{false,true}){
+   quickRows.addView(quickText(mood?"How I’m doing":"Quick replies",true));
+   int columns=getResources().getConfiguration().screenWidthDp>=340?3:2;
+   int i=0;LinearLayout row=null;
+   for(QuickTile t:quickTiles){
+    if(t.mood!=mood)continue;
+    if(i%columns==0){row=new LinearLayout(this);row.setOrientation(0);quickRows.addView(row,new LinearLayout.LayoutParams(-1,-2));}
+    Button b=new Button(this);style(b,false);b.setTextSize(14);b.setMinHeight(dp(48));b.setPadding(dp(4),dp(5),dp(4),dp(5));b.setText((t.emoji.isEmpty()?"":t.emoji+"\n")+t.label);
+    b.setContentDescription((quickEditing?"Edit ":mood?"Set mood status: ":"Send reply: ")+t.label+(activeMood==t?", selected":""));
+    if(activeMood==t)b.setBackground(shape(dark?0xff275443:0xffc7eddb,12));
+    LinearLayout.LayoutParams tile=new LinearLayout.LayoutParams(0,-2,1);tile.setMargins(dp(3),dp(4),dp(3),dp(4));row.addView(b,tile);
+    b.setOnClickListener(v->{if(quickEditing)editQuick(t);else if(t.mood)startMood(t);else sendInternal(t.payload(),quickStatus,false,true);});
+    i++;
+   }
+  }
+  quickStop.setEnabled(activeMood!=null);quickActive.setText(activeMood==null?"Mood status is off.":"Mood status on: "+activeMood.payload());
+ }
+ void editQuick(QuickTile t){
+  ScrollView sc=new ScrollView(this);LinearLayout form=new LinearLayout(this);form.setOrientation(1);form.setPadding(dp(16),dp(8),dp(16),dp(8));sc.addView(form);
+  EditText label=new EditText(this),emoji=new EditText(this),message=new EditText(this);
+  String[] hints={"Button label","Emoji (optional)","Chatbox message"};String[] data={t.label,t.emoji,t.message};
+  EditText[] fields={label,emoji,message};
+  for(int i=0;i<fields.length;i++){form.addView(quickText(hints[i],false));fields[i].setHint(hints[i]);fields[i].setText(data[i]);styleInput(fields[i]);form.addView(fields[i]);}
+  label.setSingleLine(true);emoji.setSingleLine(true);message.setMinLines(2);
+  TextView problem=quickText("",false);form.addView(problem);
+  android.app.AlertDialog dlg=new android.app.AlertDialog.Builder(this).setTitle("Edit tile").setView(sc).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();
+  dlg.setOnShowListener(d->dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+   String l=label.getText().toString().trim(),e=emoji.getText().toString().trim(),m=message.getText().toString().trim();
+   if(!validQuick(l,e,m)){problem.setText("Enter a label and message. Emoji plus text can use up to 144 characters and 9 lines.");return;}
+   try{
+    org.json.JSONObject all=new org.json.JSONObject();
+    for(QuickTile q:quickTiles){org.json.JSONObject value=new org.json.JSONObject();value.put("label",q==t?l:q.label);value.put("emoji",q==t?e:q.emoji);value.put("message",q==t?m:q.message);all.put(q.id,value);}
+    prefs.edit().putString("vela.quickBoard.v1",all.toString()).apply();
+   }catch(org.json.JSONException err){problem.setText("Could not save this tile.");return;}
+   if(activeMood==t)stopMood("Status stopped while editing. Choose the tile again to share it.");
+   t.label=l;t.emoji=e;t.message=m;dlg.dismiss();renderQuick();quickStatus.setText("Tile saved.");
+  }));dlg.show();
+ }
+ void startMood(QuickTile t){
+  String h=host.getText().toString().trim();int p;
+  try{p=Integer.parseInt(port.getText().toString());}catch(NumberFormatException e){p=0;}
+  if(h.isEmpty()||p<1||p>65535){quickStatus.setText("Enter a VRChat IP and port first.");return;}
+  handler.removeCallbacks(moodTimer);activeMood=t;activeMoodTarget=moodTarget();renderQuick();
+  sendInternal(t.payload(),quickStatus,true,true);handler.postDelayed(moodTimer,3000);
+ }
+ void stopMood(String msg){
+  handler.removeCallbacks(moodTimer);activeMood=null;activeMoodTarget=null;
+  if(quickStatus!=null)quickStatus.setText(msg);renderQuick();
+ }
+ @Override protected void onStop(){if(activeMood!=null)stopMood("Mood refresh stopped when VelaVoice went to the background.");super.onStop();}
  boolean dark;
  int ink(){return dark?0xffe3f3eb:0xff173d31;}
  int muted(){return dark?0xffa8c3b6:0xff526e65;}
@@ -11,7 +126,7 @@ public class MainActivity extends Activity{
  GradientDrawable shape(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
  void style(Button b,boolean primary){b.setAllCaps(false);b.setTextSize(16);b.setTextColor(primary?Color.WHITE:ink());b.setBackground(shape(primary?0xff087654:(dark?0xff21382e:0xfff4fff8),16));b.setMinHeight(dp(56));b.setPadding(dp(12),dp(10),dp(12),dp(10));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(5),0,dp(5));b.setLayoutParams(lp);}
  void selectTarget(boolean quest){
- if(questTarget!=quest){prefs.edit().putString(questTarget?"questHost":"pcHost",host.getText().toString()).apply();questTarget=quest;host.setText(prefs.getString(quest?"questHost":"pcHost",""));port.setText("9000");prefs.edit().putBoolean("questTarget",quest).putString("host",host.getText().toString()).putString("port","9000").apply();generation++;stopScan();queue.clear();devices.removeAllViews();scan.setEnabled(true);}
+ if(questTarget!=quest){if(activeMood!=null)stopMood("Connection changed. Choose a mood again.");prefs.edit().putString(questTarget?"questHost":"pcHost",host.getText().toString()).apply();questTarget=quest;host.setText(prefs.getString(quest?"questHost":"pcHost",""));port.setText("9000");prefs.edit().putBoolean("questTarget",quest).putString("host",host.getText().toString()).putString("port","9000").apply();generation++;stopScan();queue.clear();devices.removeAllViews();scan.setEnabled(true);}
  targetTitle.setText(quest?"Meta Quest · standalone":"PC VRChat / PCVR");host.setHint(quest?"Quest headset IP address":"VRChat PC IP address");questButton.setEnabled(!quest);pcButton.setEnabled(quest);scan.setText(quest?"Find Quest / VRChat on Wi-Fi":"Find VRChat on Wi-Fi");networkStatus.setText(quest?"Same Wi-Fi • Open VRChat and enable OSC. If discovery finds nothing, enter the headset IP from its Wi-Fi network details.":"Enable OSC in VRChat on your PC. Choose a discovered device or enter its IP.");
  }
  void creator(){new android.app.AlertDialog.Builder(this).setTitle("Meet the creator").setMessage("Ksyusha (Ксюша)\nCreator & developer of VelaVoice\n\nYour words, your way.\nAn independent accessibility companion for VRChat.\n\nVersion "+BuildConfig.VERSION_NAME+" • "+(BuildConfig.QUEST_EDITION?"Quest edition":"Android edition")).setPositiveButton("GitHub",(d,w)->{try{startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/y2kbeatzz-dot/VelaVoice")));}catch(Exception e){Toast.makeText(this,"Could not open GitHub",Toast.LENGTH_SHORT).show();}}).setNegativeButton("Close",null).show();}
@@ -21,9 +136,10 @@ public class MainActivity extends Activity{
  @Override protected void onDestroy(){generation++;stopScan();handler.removeCallbacksAndMessages(null);super.onDestroy();}
 
  public void onCreate(Bundle b){prefs=getSharedPreferences("settings",0);String appearance=prefs.getString("appearance","system");dark=appearance.equals("dark")||(appearance.equals("system")&&(getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES);setTheme(dark?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);super.onCreate(b);getWindow().setStatusBarColor(dark?0xff101d18:0xffeef4f0);getWindow().setNavigationBarColor(dark?0xff101d18:0xffeef4f0);getWindow().getDecorView().setSystemUiVisibility(dark?0:android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);prefs=getSharedPreferences("settings",0);items=new ArrayList<>(Arrays.asList(prefs.getString("phrases","Hello!|Yes|No|Thank you|I need a break|I am nonverbal|Please give me a moment").split("\\|")));ScrollView scroll=new ScrollView(this);LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(20),dp(24),dp(20),dp(24));root.setFitsSystemWindows(true);root.setBackgroundColor(dark?0xff101d18:0xffeef4f0);scroll.addView(root);setContentView(scroll);
- TextView title=new TextView(this);title.setText(BuildConfig.QUEST_EDITION?"VelaVoice Quest":"VelaVoice");title.setTextSize(32);title.setTextColor(ink());title.setTypeface(null,Typeface.BOLD);title.setPadding(0,0,0,dp(18));root.addView(title);TextView subtitle=new TextView(this);subtitle.setText(BuildConfig.QUEST_EDITION?"Headset companion · experimental":"Your words, your way.");subtitle.setTextSize(16);subtitle.setTextColor(muted());root.addView(subtitle);LinearLayout network=new LinearLayout(this);network.setOrientation(1);network.setPadding(dp(16),dp(16),dp(16),dp(16));network.setBackground(shape(surface(),24));TextView networkTitle=new TextView(this);networkTitle.setText("Connect to VRChat");networkTitle.setTextSize(20);networkTitle.setTextColor(ink());networkTitle.setTypeface(null,Typeface.BOLD);network.addView(networkTitle);targetTitle=new TextView(this);targetTitle.setTextColor(ink());targetTitle.setTextSize(16);network.addView(targetTitle);questButton=new Button(this);questButton.setText("Connect to Meta Quest");style(questButton,true);network.addView(questButton);pcButton=new Button(this);pcButton.setText("Connect to PC / PCVR");style(pcButton,false);network.addView(pcButton);host=new EditText(this);host.setHint("VRChat IP address");host.setText(prefs.getString("host",BuildConfig.QUEST_EDITION?"127.0.0.1":""));styleInput(host);network.addView(host);port=new EditText(this);port.setHint("OSC port");port.setInputType(2);port.setText(prefs.getString("port","9000"));styleInput(port);network.addView(port);scan=new Button(this);scan.setText("Find VRChat on Wi-Fi");style(scan,true);scan.setOnClickListener(v->discover());network.addView(scan);devices=new LinearLayout(this);devices.setOrientation(1);network.addView(devices);networkStatus=new TextView(this);networkStatus.setTextColor(muted());network.addView(networkStatus);questTarget=prefs.getBoolean("questTarget",BuildConfig.QUEST_EDITION);questButton.setOnClickListener(v->selectTarget(true));pcButton.setOnClickListener(v->selectTarget(false));selectTarget(questTarget);LinearLayout.LayoutParams networkParams=new LinearLayout.LayoutParams(-1,-2);networkParams.setMargins(0,dp(20),0,dp(12));root.addView(network,networkParams);TextView board=new TextView(this);board.setText("What would you like to say?");board.setTextSize(22);board.setTextColor(ink());board.setTypeface(null,Typeface.BOLD);board.setPadding(0,dp(20),0,dp(8));root.addView(board);phrases=new LinearLayout(this);phrases.setOrientation(1);root.addView(phrases);render();TextView composer=new TextView(this);composer.setText("Say something else");composer.setTextSize(20);composer.setTypeface(null,Typeface.BOLD);composer.setTextColor(ink());composer.setPadding(0,dp(18),0,dp(8));root.addView(composer);message=new EditText(this);message.setHint("Type your message…");message.setMinLines(3);message.setGravity(android.view.Gravity.TOP);message.setPadding(dp(14),dp(14),dp(14),dp(14));styleInput(message);root.addView(message);Button send=new Button(this);send.setText("Send to VRChat");send.setOnClickListener(v->send(message.getText().toString()));style(send,true);root.addView(send);Button add=new Button(this);add.setText("Save phrase");add.setOnClickListener(v->{String s=message.getText().toString().trim();if(!s.isEmpty()&&!s.contains("|")&&s.length()<=144&&!items.contains(s)){items.add(s);save();}});style(add,false);root.addView(add);status=new TextView(this);status.setTextColor(ink());root.addView(status);Button appearanceButton=new Button(this);appearanceButton.setText("Appearance · "+appearance);style(appearanceButton,false);appearanceButton.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Appearance").setSingleChoiceItems(new String[]{"System","Light","Dark"},appearance.equals("dark")?2:appearance.equals("light")?1:0,(dialog,which)->{prefs.edit().putString("appearance",new String[]{"system","light","dark"}[which]).apply();dialog.dismiss();recreate();}).setNegativeButton("Cancel",null).show());root.addView(appearanceButton);Button about=new Button(this);about.setText("Meet the creator · Ksyusha (Ксюша)");style(about,false);about.setOnClickListener(v->creator());root.addView(about);}
+ TextView title=new TextView(this);title.setText(BuildConfig.QUEST_EDITION?"VelaVoice Quest":"VelaVoice");title.setTextSize(32);title.setTextColor(ink());title.setTypeface(null,Typeface.BOLD);title.setPadding(0,0,0,dp(18));root.addView(title);TextView subtitle=new TextView(this);subtitle.setText(BuildConfig.QUEST_EDITION?"Headset companion · experimental":"Your words, your way.");subtitle.setTextSize(16);subtitle.setTextColor(muted());root.addView(subtitle);LinearLayout network=new LinearLayout(this);network.setOrientation(1);network.setPadding(dp(16),dp(16),dp(16),dp(16));network.setBackground(shape(surface(),24));TextView networkTitle=new TextView(this);networkTitle.setText("Connect to VRChat");networkTitle.setTextSize(20);networkTitle.setTextColor(ink());networkTitle.setTypeface(null,Typeface.BOLD);network.addView(networkTitle);targetTitle=new TextView(this);targetTitle.setTextColor(ink());targetTitle.setTextSize(16);network.addView(targetTitle);questButton=new Button(this);questButton.setText("Connect to Meta Quest");style(questButton,true);network.addView(questButton);pcButton=new Button(this);pcButton.setText("Connect to PC / PCVR");style(pcButton,false);network.addView(pcButton);host=new EditText(this);host.setHint("VRChat IP address");host.setText(prefs.getString("host",BuildConfig.QUEST_EDITION?"127.0.0.1":""));styleInput(host);network.addView(host);port=new EditText(this);port.setHint("OSC port");port.setInputType(2);port.setText(prefs.getString("port","9000"));styleInput(port);network.addView(port);scan=new Button(this);scan.setText("Find VRChat on Wi-Fi");style(scan,true);scan.setOnClickListener(v->discover());network.addView(scan);devices=new LinearLayout(this);devices.setOrientation(1);network.addView(devices);networkStatus=new TextView(this);networkStatus.setTextColor(muted());network.addView(networkStatus);questTarget=prefs.getBoolean("questTarget",BuildConfig.QUEST_EDITION);questButton.setOnClickListener(v->selectTarget(true));pcButton.setOnClickListener(v->selectTarget(false));selectTarget(questTarget);LinearLayout.LayoutParams networkParams=new LinearLayout.LayoutParams(-1,-2);networkParams.setMargins(0,dp(20),0,dp(12));root.addView(network,networkParams);addQuickBoard(root);TextView board=new TextView(this);board.setText("What would you like to say?");board.setTextSize(22);board.setTextColor(ink());board.setTypeface(null,Typeface.BOLD);board.setPadding(0,dp(20),0,dp(8));root.addView(board);phrases=new LinearLayout(this);phrases.setOrientation(1);root.addView(phrases);render();TextView composer=new TextView(this);composer.setText("Say something else");composer.setTextSize(20);composer.setTypeface(null,Typeface.BOLD);composer.setTextColor(ink());composer.setPadding(0,dp(18),0,dp(8));root.addView(composer);message=new EditText(this);message.setHint("Type your message…");message.setMinLines(3);message.setGravity(android.view.Gravity.TOP);message.setPadding(dp(14),dp(14),dp(14),dp(14));styleInput(message);root.addView(message);Button send=new Button(this);send.setText("Send to VRChat");send.setOnClickListener(v->send(message.getText().toString()));style(send,true);root.addView(send);Button add=new Button(this);add.setText("Save phrase");add.setOnClickListener(v->{String s=message.getText().toString().trim();if(!s.isEmpty()&&!s.contains("|")&&s.length()<=144&&!items.contains(s)){items.add(s);save();}});style(add,false);root.addView(add);status=new TextView(this);status.setTextColor(ink());root.addView(status);Button appearanceButton=new Button(this);appearanceButton.setText("Appearance · "+appearance);style(appearanceButton,false);appearanceButton.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Appearance").setSingleChoiceItems(new String[]{"System","Light","Dark"},appearance.equals("dark")?2:appearance.equals("light")?1:0,(dialog,which)->{prefs.edit().putString("appearance",new String[]{"system","light","dark"}[which]).apply();dialog.dismiss();recreate();}).setNegativeButton("Cancel",null).show());root.addView(appearanceButton);Button about=new Button(this);about.setText("Meet the creator · Ksyusha (Ксюша)");style(about,false);about.setOnClickListener(v->creator());root.addView(about);}
  void save(){prefs.edit().putString("phrases",String.join("|",items)).apply();render();}
  void render(){phrases.removeAllViews();LinearLayout row=null;int index=0;int columns=BuildConfig.QUEST_EDITION?3:(getResources().getConfiguration().screenWidthDp>=600?3:2);int[] colors=dark?new int[]{0xff254537,0xff243b50,0xff48382d,0xff3e3450}:new int[]{0xffe5f5ec,0xffe8f0fa,0xfffaeee5,0xfff1eafa};for(String s:items){if(s.isEmpty())continue;Button b=new Button(this);b.setText(s);style(b,false);b.setMinHeight(dp(BuildConfig.QUEST_EDITION?132:100));b.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);b.setBackground(shape(colors[index%colors.length],20));b.setOnClickListener(v->send(s));b.setOnLongClickListener(v->{new android.app.AlertDialog.Builder(this).setMessage("Remove phrase?").setPositiveButton("Remove",(d,w)->{items.remove(s);save();}).setNegativeButton("Cancel",null).show();return true;});if(index%columns==0){row=new LinearLayout(this);row.setOrientation(0);phrases.addView(row,new LinearLayout.LayoutParams(-1,-2));}LinearLayout.LayoutParams tile=new LinearLayout.LayoutParams(0,-2,1f);tile.setMargins(dp(4),dp(4),dp(4),dp(4));row.addView(b,tile);index++;}}
  static void osc(ByteArrayOutputStream out,String s)throws IOException{out.write(s.getBytes(StandardCharsets.UTF_8));out.write(0);while(out.size()%4!=0)out.write(0);}
- void send(String s){String h=host.getText().toString().trim(),p=port.getText().toString();if(h.isEmpty()||s.trim().isEmpty()||s.codePointCount(0,s.length())>144||s.indexOf(0)>=0){status.setText("Enter IP and a message up to 144 characters.");return;}int n;try{n=Integer.parseInt(p);if(n<1||n>65535)throw new Exception();}catch(Exception e){status.setText("Invalid port");return;}if(android.os.SystemClock.elapsedRealtime()-last<1500){status.setText("Please wait before sending again.");return;}last=android.os.SystemClock.elapsedRealtime();prefs.edit().putString("host",h).putString(questTarget?"questHost":"pcHost",h).putString("port",p).apply();new Thread(()->{try(DatagramSocket socket=new DatagramSocket()){ByteArrayOutputStream out=new ByteArrayOutputStream();osc(out,"/chatbox/input");osc(out,",sTF");osc(out,s);byte[] data=out.toByteArray();socket.send(new DatagramPacket(data,data.length,InetAddress.getByName(h),n));runOnUiThread(()->status.setText("Sent to network. Check VRChat."));}catch(Exception e){runOnUiThread(()->status.setText("Send failed: "+e.getMessage()));}}).start();}
+ void send(String s){sendInternal(s,status,false,true);}
+ void sendInternal(String s,TextView output,boolean moodUpdate,boolean report){if(!moodUpdate)lastManual=android.os.SystemClock.elapsedRealtime();String h=host.getText().toString().trim(),p=port.getText().toString();if(h.isEmpty()||s.trim().isEmpty()||s.codePointCount(0,s.length())>144||s.indexOf(0)>=0){if(report)output.setText("Enter IP and a message up to 144 characters.");return;}int n;try{n=Integer.parseInt(p);if(n<1||n>65535)throw new Exception();}catch(Exception e){if(report)output.setText("Invalid port");return;}if(android.os.SystemClock.elapsedRealtime()-last<1500){if(report)output.setText("Please wait before sending again.");return;}last=android.os.SystemClock.elapsedRealtime();prefs.edit().putString("host",h).putString(questTarget?"questHost":"pcHost",h).putString("port",p).apply();new Thread(()->{try(DatagramSocket socket=new DatagramSocket()){ByteArrayOutputStream out=new ByteArrayOutputStream();osc(out,"/chatbox/input");osc(out,",sTF");osc(out,s);byte[] data=out.toByteArray();socket.send(new DatagramPacket(data,data.length,InetAddress.getByName(h),n));if(report)runOnUiThread(()->output.setText("Sent to network. Check VRChat."));}catch(Exception e){if(report)runOnUiThread(()->output.setText("Send failed: "+e.getMessage()));}}).start();}
 }
