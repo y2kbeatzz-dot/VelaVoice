@@ -1,0 +1,41 @@
+name: VelaVoice Quest and Android preview downloads
+on:
+  push:
+    branches: [feature/quick-board]
+    paths:
+      - .github/workflows/mobile-preview-downloads.yml
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  downloads:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch the verified mobile preview from build 29
+        uses: actions/download-artifact@v4
+        with:
+          name: VelaVoice-Android
+          run-id: '48130025778'
+          github-token: ${{ github.token }}
+          path: preview
+      - name: Verify both APKs
+        working-directory: preview
+        run: |
+          printf '%s\n' \
+            '986983fb07ce965af0ea5318479226d72d5353ebfa8481693c78924d2692ad70  VelaVoice-Quest-2.0.0.apk' \
+            'bb4c3c8a280e2ea4d1441a1b20d8a014908c50430dc9b57896c7ea1e0212e3b0  VelaVoice-Android-2.0.0.apk' | sha256sum -c -
+      - name: Upload Quest APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: VelaVoice-Quest
+          path: preview/VelaVoice-Quest-2.0.0.apk
+          if-no-files-found: error
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: VelaVoice-Android
+          path: preview/VelaVoice-Android-2.0.0.apk
+          if-no-files-found: error
