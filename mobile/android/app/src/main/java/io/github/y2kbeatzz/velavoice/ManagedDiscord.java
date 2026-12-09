@@ -28,30 +28,19 @@ final class ManagedDiscord {
  private int shareGeneration,linkGeneration;
  private String device;
  volatile DiscordMediaFeed.Media media;
- private static final java.util.regex.Pattern TIMED=java.util.regex.Pattern.compile("^\\d+(?::\\d{2}){1,2}/\\d+(?::\\d{2}){1,2} · .+");
- private String mediaIdentity="";
- private long firstSeen;
+ private static final java.util.regex.Pattern TIMED=java.util.regex.Pattern.compile("^\\d+(?::\\d{2}){1,2}(?:/\\d+(?::\\d{2}){1,2}| elapsed| left) · .+");
  private String mediaNote="Waiting for Discord media.";
  String mediaStatus(){
   if(!sharing)return "Media sharing is off.";
   if(!started)return "Start your VRChat chatbox status to fetch media.";
   return mediaNote;
  }
- private void forgetMedia(){media=null;mediaIdentity="";firstSeen=0;mediaNote="Waiting for Discord media.";}
+ private void forgetMedia(){media=null;mediaNote="Waiting for Discord media.";}
  private void seeMedia(String label,String title){
-  long now=android.os.SystemClock.elapsedRealtime();
-  String name=label+"\n"+title.replaceFirst("^\\d+(?::\\d{2}){1,2}/\\d+(?::\\d{2}){1,2} · ","");
-  if(!name.equals(mediaIdentity)){mediaIdentity=name;firstSeen=now;}
   media=new DiscordMediaFeed.Media(label+": ",ChatboxStudio.clip(title,180));
-  mediaNote=TIMED.matcher(title).matches()?"Playing media found. Discord supplied playback time.":"Media found. Discord didn’t supply playback time; Seen is time detected by VelaVoice.";
+  mediaNote=TIMED.matcher(title).matches()?"Discord sent playback timing.":"Discord sent a title but no playback timing.";
  }
- DiscordMediaFeed.Media mediaForChatbox(){
-  DiscordMediaFeed.Media item=media;
-  if(item==null||TIMED.matcher(item.title).matches())return item;
-  long secs=Math.max(0,(android.os.SystemClock.elapsedRealtime()-firstSeen)/1000);
-  String elapsed=String.format(java.util.Locale.ROOT,"%d:%02d",secs/60,secs%60);
-  return new DiscordMediaFeed.Media(item.label,"Seen "+elapsed+" · "+item.title);
- }
+ DiscordMediaFeed.Media mediaForChatbox(){return media;}
  interface LinkView { void open(String url); void result(String status); }
  private final Runnable refresh=()->fetchMedia();
  void init(Context context){
