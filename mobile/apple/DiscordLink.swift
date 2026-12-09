@@ -19,6 +19,17 @@ private final class VelaNoRedirect: NSObject, URLSessionTaskDelegate {
  @Published private(set) var media: Media?
  @Published private(set) var busy=false
  @Published private(set) var detail=""
+ private static let timing = #"^\d+(?::\d{2}){1,2}/\d+(?::\d{2}){1,2} · "#
+ private var mediaID=""
+ private var firstSeen: TimeInterval=0
+ @Published private(set) var mediaStatus=""
+ func displayMedia()->Media? {
+  guard let media else{return nil}
+  if media.text.range(of:Self.timing,options:.regularExpression) != nil{return media}
+  let secs=Int(max(0,ProcessInfo.processInfo.systemUptime-firstSeen))
+  return Media(label:media.label,text:"Seen \(secs/60):\(String(format:"%02d",secs%60)) · "+media.text)
+ }
+ private func resetMedia(){media=nil;mediaID="";firstSeen=0;mediaStatus=""}
  private var device: String?
  private var fetching=false
  private var generation=0
@@ -79,9 +90,9 @@ private final class VelaNoRedirect: NSObject, URLSessionTaskDelegate {
   }catch{detail="Couldn’t link Discord. Try again."}
  }
  func setSharing(_ value:Bool){
-  generation+=1;sharing=linked&&value;media=nil;UserDefaults.standard.set(sharing,forKey:shareKey)
+  generation+=1;sharing=linked&&value;resetMedia();UserDefaults.standard.set(sharing,forKey:shareKey)
  }
- func pause(){generation+=1;media=nil}
+ func pause(){generation+=1;resetMedia()}
  private func clear(){
   setSharing(false);device=nil;linked=false;SecItemDelete(keyQuery() as CFDictionary)
  }
@@ -103,7 +114,12 @@ private final class VelaNoRedirect: NSObject, URLSessionTaskDelegate {
    guard snapshot==generation else{return}
    if code==401{clear();detail="Discord link expired.";return}
    let allowed=["Watching","Listening to"]
-   media=code==200 && allowed.contains(result.media?.label ?? "") ? result.media:nil
-  }catch{if snapshot==generation{media=nil}}
+   if code==200,let value=result.media,allowed.contains(value.label),!value.text.isEmpty {
+    let id=value.label+"\n"+value.text.replacingOccurrences(of:Self.timing,with:"",options:.regularExpression)
+    if id != mediaID {mediaID=id;firstSeen=ProcessInfo.processInfo.systemUptime}
+    media=value
+    mediaStatus=value.text.range(of:Self.timing,options:.regularExpression) != nil ? "Discord supplied playback time." : "Discord didn’t provide timing. Seen shows time since detection."
+   }else{resetMedia();mediaStatus=code==200 ? "Waiting for Discord Listening or Watching activity." : "Discord media is temporarily unavailable."}
+  }catch{if snapshot==generation{resetMedia();mediaStatus="Discord media is temporarily unavailable."}}
  }
 }
