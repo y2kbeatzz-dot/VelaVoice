@@ -29,8 +29,8 @@ public final class MoodStatusService extends Service {
  static volatile String failure="";
  static final class Session {
   final String id, text, host;
-  final int port;final boolean clock;
-  Session(String id,String text,String host,int port,boolean clock){this.id=id;this.text=text;this.host=host;this.port=port;this.clock=clock;}
+  final int port,speed;final boolean clock; final long origin; final String[] statuses;
+  Session(String id,String text,String host,int port,boolean clock,String[] statuses,int speed){this.id=id;this.text=text;this.host=host;this.port=port;this.clock=clock;this.statuses=statuses;this.speed=speed;this.origin=SystemClock.elapsedRealtime();}
  }
  private final Handler handler=new Handler(Looper.getMainLooper());
  private final ExecutorService network=Executors.newSingleThreadExecutor();
@@ -47,16 +47,6 @@ public final class MoodStatusService extends Service {
   return InetAddress.getByAddress(address);
  }
  static boolean valid(String text){return text!=null&&!text.trim().isEmpty()&&text.codePointCount(0,text.length())<=144&&text.indexOf(0)<0;}
- private static String oneLine(String text){return text.trim().replaceAll("\\s+"," ");}
- private static String clip(String text,int budget){
-  int count=text.codePointCount(0,text.length());
-  return count<=budget?text:text.substring(0,text.offsetByCodePoints(0,budget-1))+"…";
- }
- static String layered(String mood,String line){
-  String m=oneLine(mood),r=oneLine(line);int room=143;
-  int moodBudget=Math.min(m.codePointCount(0,m.length()),Math.max(96,room-r.codePointCount(0,r.length())));
-  return clip(m,moodBudget)+"\n"+clip(r,room-moodBudget);
- }
  @Override public int onStartCommand(Intent i,int flags,int startId){
   if(i==null||!BuildConfig.QUEST_EDITION){finish();return START_NOT_STICKY;}
   String action=i.getAction();
@@ -65,12 +55,14 @@ public final class MoodStatusService extends Service {
    String id=i.getStringExtra("id"),text=i.getStringExtra("text"),host=i.getStringExtra("host");
    int port=i.getIntExtra("port",0);
    try{
-    if(id==null||host==null||!valid(text)||port<1||port>65535)throw new IllegalArgumentException("Check the VRChat destination and mood text.");
+    String[] entries=i.getStringArrayExtra("statuses");if(entries==null)entries=new String[0];
+    boolean clock=i.getBooleanExtra("clock",true);
+    if(id==null||host==null||(!valid(text)&&!("studio".equals(id)&&(clock||entries.length>0)))||port<1||port>65535)throw new IllegalArgumentException("Check the VRChat destination and mood text.");
     ipv4(host);
     Notification n=notification();
     if(Build.VERSION.SDK_INT>=34)startForeground(1841,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
     else startForeground(1841,n);
-    active=new Session(id,text,host,port,i.getBooleanExtra("clock",true));failure="";reply="";replyUntil=0;
+    active=new Session(id,text,host,port,clock,entries,i.getIntExtra("speed",20));failure="";reply="";replyUntil=0;
     schedule(0);
    }catch(Exception e){failure="Quest background status could not start: "+e.getMessage();finish();}
   }else if(REPLY.equals(action)){
@@ -97,8 +89,8 @@ public final class MoodStatusService extends Service {
   Session s=active;if(s==null)return;
   long now=SystemClock.elapsedRealtime(),wait=1500-(now-lastSend);
   if(wait>0){schedule(wait);return;}
-  String status=s.clock?android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date())+" | "+oneLine(s.text):s.text;
-  String text=replyUntil>now?layered(status,reply):clip(status,144);
+  String clock=s.clock?android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date()):"";
+  String text=ChatboxStudio.format(s.text,clock,ChatboxStudio.current(s.statuses,s.speed,now-s.origin),replyUntil>now?reply:"");
   lastSend=now;
   network.execute(()->{
    if(active!=s)return;
