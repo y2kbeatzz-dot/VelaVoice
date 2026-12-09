@@ -1,0 +1,59 @@
+name: Build remaining VelaVoice Beta 8 Mac installer
+on:
+  push:
+    branches: [release/beta8-mac-retry]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 3687e471f70ef34b96b56dd19a83ac7da89dd731
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Package and verify Apple Silicon DMG
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          VELA_RELAY_ORIGIN: 'https://vela-link.crystal999bots.workers.dev'
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          node -e 'require("node:fs").writeFileSync("discord-relay-config.json",JSON.stringify({origin:process.env.VELA_RELAY_ORIGIN}))'
+          npm pkg set version=2.1.0-beta.8
+          npm install
+          npm run dist -- --publish never --arm64
+          files=(out/*.dmg)
+          test "${#files[@]}" -eq 1
+          hdiutil verify "${files[0]}"
+          mkdir -p deploy
+          cp "${files[0]}" deploy/VelaVoice-2.1.0-beta.8-arm64.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VelaVoice-Mac-Beta8
+          path: desktop/deploy/VelaVoice-2.1.0-beta.8-arm64.dmg
+          if-no-files-found: error
+  publish:
+    needs: mac
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: VelaVoice-Mac-Beta8
+      - run: |
+          set -euo pipefail
+          tag=v2.1.0-beta.8
+          file=VelaVoice-2.1.0-beta.8-arm64.dmg
+          existing() { gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -Fx "$file"; }
+          if ! existing; then
+            gh release upload "$tag" "$file" --repo "$GITHUB_REPOSITORY" || existing
+          fi
+          existing
