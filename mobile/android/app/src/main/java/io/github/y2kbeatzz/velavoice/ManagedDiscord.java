@@ -37,7 +37,7 @@ final class ManagedDiscord {
   prefs=context.getApplicationContext().getSharedPreferences("managedDiscord",Context.MODE_PRIVATE);
   device=read();
   String savedOrigin=prefs.getString("localOrigin",""),savedPin=prefs.getString("localPin","");
-  if(!savedOrigin.isEmpty())try{localOrigin=localUrl(savedOrigin);localHttp=pinned(savedPin);}catch(Exception e){localOrigin=null;localHttp=null;device=null;}
+  if(!savedOrigin.isEmpty())try{localOrigin=localUrl(savedOrigin);localHttp=pinned(savedPin,localOrigin.host());}catch(Exception e){localOrigin=null;localHttp=null;device=null;}
   sharing=device!=null&&prefs.getBoolean("sharing",false);
  }
  private HttpUrl origin(){
@@ -51,7 +51,7 @@ final class ManagedDiscord {
     !u.host().matches("(10|192\\.168|172\\.(1[6-9]|2[0-9]|3[01]))(?:\\.\\d{1,3}){2,3}"))throw new IllegalArgumentException("Invalid local Vela Link address.");
   return u;
  }
- private OkHttpClient pinned(String pin) throws Exception {
+ private OkHttpClient pinned(String pin,String expectedHost) throws Exception {
   if(!pin.matches("[a-f0-9]{64}"))throw new IllegalArgumentException("Invalid certificate fingerprint.");
   javax.net.ssl.X509TrustManager cert=new javax.net.ssl.X509TrustManager(){
    public java.security.cert.X509Certificate[] getAcceptedIssuers(){return new java.security.cert.X509Certificate[0];}
@@ -67,7 +67,7 @@ final class ManagedDiscord {
   };
   javax.net.ssl.SSLContext tls=javax.net.ssl.SSLContext.getInstance("TLS");
   tls.init(null,new javax.net.ssl.TrustManager[]{cert},null);
-  return http.newBuilder().sslSocketFactory(tls.getSocketFactory(),cert).hostnameVerifier((host,session)->true).build();
+  return http.newBuilder().sslSocketFactory(tls.getSocketFactory(),cert).hostnameVerifier((host,session)->expectedHost.equals(host)).build();
  }
  void pairLocal(String code,Result result){
   if(linked()||!code.startsWith("VELALINK1.")||code.length()>1000){result.done(400,null);return;}
@@ -76,7 +76,7 @@ final class ManagedDiscord {
    HttpUrl address=localUrl(json.getString("origin"));
    String pin=json.getString("pin"),pair=json.getString("pair");
    if(!pair.matches("[A-Za-z0-9_-]{43}"))throw new IllegalArgumentException();
-   OkHttpClient client=pinned(pin);
+   OkHttpClient client=pinned(pin,address.host());
    Request req=new Request.Builder().url(address.resolve("/v1/local/pair")).header("Authorization","Bearer "+pair).post(RequestBody.create("{}",JSON)).build();
    client.newCall(req).enqueue(new Callback(){
     @Override public void onFailure(Call call,java.io.IOException e){events.post(()->result.done(0,null));}
