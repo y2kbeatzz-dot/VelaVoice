@@ -1,0 +1,28 @@
+{
+  "name": "vela-link",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "check": "node --check worker.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "DISCORD_CLIENT_ID": {
+        "description": "Application ID from Discord Developer Portal → Vela Link → General Information."
+      },
+      "DISCORD_GUILD_ID": {
+        "description": "Server ID of the Discord server where Vela Link is installed."
+      },
+      "DISCORD_BOT_TOKEN": {
+        "description": "Vela Link bot token from the Discord Developer Portal. Enter it here only, never in chat."
+      },
+      "DISCORD_CLIENT_SECRET": {
+        "description": "Vela Link client secret from the Discord Developer Portal → OAuth2. Enter it here only, never in chat."
+      }
+    }
+  }
+}
