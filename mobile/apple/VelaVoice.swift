@@ -169,7 +169,7 @@ struct ContentView: View {
    let elapsed=max(0,Int(Date().timeIntervalSince(studioOrigin)))
    add("Status: ",list[studioSeconds>0 ? elapsed/studioSeconds % list.count : 0],12)
   }
-  if discord.sharing,let current=discord.media {add(current.label+": ",current.text,10)}
+  if discord.sharing,let current=discord.displayMedia() {add(current.label+": ",current.text,10)}
   add("",reply,18)
   var room=144-max(0,rows.count-1)-rows.reduce(0){$0+$1.0.utf16.count+$1.2}
   for index in ([rows.count-1]+Array(rows.indices)) where rows.indices.contains(index) {
@@ -200,6 +200,7 @@ struct ContentView: View {
     }else{
      Button("Connect Discord"){Task{await discord.connect{_ = openURL($0)}}}.disabled(discord.busy)
     }
+    if discord.sharing && !discord.mediaStatus.isEmpty {Text(discord.mediaStatus).font(.caption).foregroundStyle(.secondary)}
     if !discord.detail.isEmpty {Text(discord.detail).font(.caption).foregroundStyle(.secondary)}
    }
   }
@@ -360,7 +361,7 @@ struct ContentView: View {
     Text("Creator & developer").font(.headline).foregroundStyle(emerald)
     Text("Your words, your way. VelaVoice is an independent accessibility companion for VRChat.").font(.body)
     Link(destination:URL(string:"https://github.com/y2kbeatzz-dot/VelaVoice")!) { Label("Project on GitHub",systemImage:"arrow.up.right.square").frame(maxWidth:.infinity,minHeight:44) }.buttonStyle(.borderedProminent).tint(solidEmerald)
-    Text("Version 2.1.0 Beta 1 · iOS / iPadOS").font(.footnote).foregroundStyle(.secondary)
+    Text("Version 2.1.0 Beta 7 · iOS / iPadOS").font(.footnote).foregroundStyle(.secondary)
    }.frame(maxWidth:500,alignment:.leading).padding(24) }.navigationTitle("About VelaVoice").toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done"){showCreator=false} } } }.tint(emerald) }
  }
 }
