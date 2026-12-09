@@ -63,7 +63,7 @@ public final class MoodStatusService extends Service {
     if(Build.VERSION.SDK_INT>=34)startForeground(1841,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
     else startForeground(1841,n);
     active=new Session(id,text,host,port,clock,entries,i.getIntExtra("speed",20));failure="";reply="";replyUntil=0;
-    DiscordMediaFeed.INSTANCE.start();schedule(0);
+    ManagedDiscord.INSTANCE.init(this);ManagedDiscord.INSTANCE.start();schedule(0);
    }catch(Exception e){failure="Quest background status could not start: "+e.getMessage();finish();}
   }else if(REPLY.equals(action)){
    Session s=active;String text=i.getStringExtra("text");
@@ -90,7 +90,7 @@ public final class MoodStatusService extends Service {
   long now=SystemClock.elapsedRealtime(),wait=1500-(now-lastSend);
   if(wait>0){schedule(wait);return;}
   String clock=s.clock?android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date()):"";
-  String text=ChatboxStudio.format(s.text,clock,ChatboxStudio.current(s.statuses,s.speed,now-s.origin),DiscordMediaFeed.INSTANCE.media,replyUntil>now?reply:"");
+  String text=ChatboxStudio.format(s.text,clock,ChatboxStudio.current(s.statuses,s.speed,now-s.origin),ManagedDiscord.INSTANCE.media,replyUntil>now?reply:"");
   lastSend=now;
   network.execute(()->{
    if(active!=s)return;
@@ -105,6 +105,6 @@ public final class MoodStatusService extends Service {
   });
   schedule(3000);
  }
- private void finish(){DiscordMediaFeed.INSTANCE.stop();active=null;handler.removeCallbacks(tick);if(Build.VERSION.SDK_INT>=24)stopForeground(STOP_FOREGROUND_REMOVE);else stopForeground(true);stopSelf();}
- @Override public void onDestroy(){DiscordMediaFeed.INSTANCE.stop();active=null;handler.removeCallbacksAndMessages(null);network.shutdownNow();super.onDestroy();}
+ private void finish(){ManagedDiscord.INSTANCE.stop();active=null;handler.removeCallbacks(tick);if(Build.VERSION.SDK_INT>=24)stopForeground(STOP_FOREGROUND_REMOVE);else stopForeground(true);stopSelf();}
+ @Override public void onDestroy(){ManagedDiscord.INSTANCE.stop();active=null;handler.removeCallbacksAndMessages(null);network.shutdownNow();super.onDestroy();}
 }
