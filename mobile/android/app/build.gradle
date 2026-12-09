@@ -2,6 +2,9 @@ plugins { id 'com.android.application' version '8.7.3' }
 android { namespace 'io.github.y2kbeatzz.velavoice'; compileSdk 35
  defaultConfig { applicationId 'io.github.y2kbeatzz.velavoice'; minSdk 26; targetSdk 35; versionCode 8; versionName '2.1.0-beta.3' }
  buildFeatures { buildConfig true }
+ def relay = providers.gradleProperty("discordRelayOrigin").orElse("").get()
+ if (!relay.isEmpty() && !(relay ==~ /https:\/\/[A-Za-z0-9.-]+\/?/)) throw new GradleException("The Discord relay must be an HTTPS origin.")
+ defaultConfig { buildConfigField 'String', 'DISCORD_RELAY_ORIGIN', '"' + relay + '"' }
  flavorDimensions 'edition'
  productFlavors {
   phone { dimension 'edition'; manifestPlaceholders = [appLabel: 'VelaVoice']; buildConfigField 'boolean', 'QUEST_EDITION', 'false' }
