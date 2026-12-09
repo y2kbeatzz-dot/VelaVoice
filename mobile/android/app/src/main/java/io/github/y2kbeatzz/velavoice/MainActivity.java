@@ -45,24 +45,27 @@ public class MainActivity extends Activity{
  int statusSpeed(){int speed=prefs.getInt("vela.studio.speed",20);for(int v:statusSpeeds)if(speed==v)return speed;return 20;}
  String studioPayload(QuickTile t,String reply){
   String time=showQuestClock?android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date()):"";
-  return ChatboxStudio.format(t.payload(),time,ChatboxStudio.current(statusEntries(),statusSpeed(),android.os.SystemClock.elapsedRealtime()-studioOrigin),DiscordMediaFeed.INSTANCE.media,reply);
+  return ChatboxStudio.format(t.payload(),time,ChatboxStudio.current(statusEntries(),statusSpeed(),android.os.SystemClock.elapsedRealtime()-studioOrigin),ManagedDiscord.INSTANCE.media,reply);
  }
  void openDiscordMedia(){
-  ScrollView scroll=new ScrollView(this);LinearLayout form=new LinearLayout(this);form.setOrientation(1);form.setPadding(dp(16),dp(12),dp(16),dp(12));scroll.addView(form);
-  form.addView(quickText("Optional: share only your Listening or Watching activity in VRChat. Use a bot in a server you share with it, with Presence Intent enabled. Never use a personal Discord token. These settings last only until the app process exits.",false));
-  EditText token=new EditText(this),user=new EditText(this),guild=new EditText(this);
-  token.setInputType(129);token.setHint("Discord bot token");user.setHint("Your Discord user ID");guild.setHint("Discord server ID");
-  for(EditText field:new EditText[]{token,user,guild}){field.setSingleLine(true);styleInput(field);form.addView(field);}
-  TextView result=quickText("",false);form.addView(result);
-  android.app.AlertDialog dlg=new android.app.AlertDialog.Builder(this).setTitle("Discord media setup").setView(scroll)
-   .setNegativeButton("Cancel",null).setNeutralButton("Disconnect",(dialog,which)->{DiscordMediaFeed.forget();quickStatus.setText("Discord media disconnected.");}).setPositiveButton("Enable",null).create();
-  dlg.setOnShowListener(dialog->dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-   if(!DiscordMediaFeed.configure(token.getText().toString().trim(),user.getText().toString().trim(),guild.getText().toString().trim())){
-    result.setText("Enter a bot token, your numeric user ID, and the numeric server ID.");return;
-   }
-   if(activeMood!=null)DiscordMediaFeed.INSTANCE.start();
-   quickStatus.setText("Discord media enabled for this session. Start chatbox sharing to use it.");dlg.dismiss();
-  }));dlg.show();
+  ManagedDiscord link=ManagedDiscord.INSTANCE;
+  if(!link.available()){new android.app.AlertDialog.Builder(this).setTitle("Connect Discord").setMessage("One-time Discord linking isn’t online yet. Chatbox Studio still works without it.").setPositiveButton("OK",null).show();return;}
+  if(link.linked()){
+   new android.app.AlertDialog.Builder(this).setTitle("Discord connected").setMessage("VelaVoice only shares Listening or Watching while Chatbox sharing is running.")
+    .setNegativeButton("Close",null).setNeutralButton("Unlink",(d,w)->link.unlink((status,data)->quickStatus.setText(status==200||status==401?"Discord unlinked.":"Media sharing is off. Try Unlink again when connected.")))
+    .setPositiveButton(link.sharing()?"Stop media sharing":"Share Discord media",(d,w)->{
+     link.setSharing(!link.sharing());quickStatus.setText(link.sharing()?"Discord media sharing is enabled.":"Discord media sharing is off.");
+    }).show();return;
+  }
+  new android.app.AlertDialog.Builder(this).setTitle("Connect Discord")
+    .setMessage("Sign in on Discord to link your account once. After linking, media sharing stays off until you turn it on. No passwords, IDs, or tokens are typed into VelaVoice.")
+    .setNegativeButton("Cancel",null).setPositiveButton("Continue",(d,w)->link.begin(new ManagedDiscord.LinkView(){
+      @Override public void open(String url){
+       try{startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(url)));quickStatus.setText("Finish linking on Discord, then return here.");}
+       catch(Exception e){link.cancelLink();quickStatus.setText("Couldn’t open Discord in your browser.");}
+      }
+      @Override public void result(String status){if(!isFinishing())quickStatus.setText(status);}
+    })).show();
  }
  void openStudio(){
   ScrollView scroll=new ScrollView(this);LinearLayout form=new LinearLayout(this);form.setOrientation(1);form.setPadding(dp(16),dp(12),dp(16),dp(12));scroll.addView(form);
@@ -114,7 +117,7 @@ public class MainActivity extends Activity{
   card.addView(quickText("Quick Board",true));
   showQuestClock=prefs.getBoolean("vela.questClock",true);
   Button studio=new Button(this);studio.setText("Chatbox Studio");style(studio,false);studio.setOnClickListener(v->openStudio());card.addView(studio);
-  Button media=new Button(this);media.setText("Discord media setup");style(media,false);media.setOnClickListener(v->openDiscordMedia());card.addView(media);
+  Button media=new Button(this);media.setText("Connect Discord");style(media,false);media.setOnClickListener(v->openDiscordMedia());card.addView(media);
   quickEdit=new Button(this);style(quickEdit,false);quickEdit.setMinHeight(dp(44));quickEdit.setOnClickListener(v->{quickEditing=!quickEditing;renderQuick();});card.addView(quickEdit);
   Button startStudio=new Button(this);startStudio.setText("Start custom status");style(startStudio,false);startStudio.setOnClickListener(v->{if(showQuestClock||statusEntries().length>0)startMood(studioTile);else quickStatus.setText("Add a custom status or turn on My time first.");});card.addView(startStudio);
   quickRows=new LinearLayout(this);quickRows.setOrientation(1);card.addView(quickRows);
@@ -180,11 +183,11 @@ public class MainActivity extends Activity{
     startForegroundService(i);quickStatus.setText("Starting Quest background status…");
     handler.postDelayed(()->syncQuestMood(true),650);
    }catch(Exception e){stopMood("Could not start Quest status: "+e.getMessage());}
-  }else{DiscordMediaFeed.INSTANCE.start();sendInternal(studioPayload(t,""),quickStatus,true,true);handler.postDelayed(moodTimer,3000);}
+  }else{ManagedDiscord.INSTANCE.start();sendInternal(studioPayload(t,""),quickStatus,true,true);handler.postDelayed(moodTimer,3000);}
  }
  void stopMood(String msg){
   handler.removeCallbacks(moodTimer);activeMood=null;activeMoodTarget=null;quickReply="";quickReplyUntil=0;
-  DiscordMediaFeed.INSTANCE.stop();
+  ManagedDiscord.INSTANCE.stop();
   if(BuildConfig.QUEST_EDITION)stopService(new android.content.Intent(this,MoodStatusService.class));
   if(quickStatus!=null)quickStatus.setText(msg);renderQuick();
  }
@@ -242,7 +245,7 @@ public class MainActivity extends Activity{
   int columns=boardDp>=500?4:boardDp>=355?3:2;
   if(columns!=questGridColumns){questGridColumns=columns;renderQuick();}
  }
- public void onCreate(Bundle b){prefs=getSharedPreferences("settings",0);String appearance=prefs.getString("appearance","system");dark=appearance.equals("dark")||(appearance.equals("system")&&(getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES);setTheme(dark?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);super.onCreate(b);getWindow().setStatusBarColor(dark?0xff101d18:0xffeef4f0);getWindow().setNavigationBarColor(dark?0xff101d18:0xffeef4f0);getWindow().getDecorView().setSystemUiVisibility(dark?0:android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);prefs=getSharedPreferences("settings",0);items=new ArrayList<>(Arrays.asList(prefs.getString("phrases","Hello!|Yes|No|Thank you|I need a break|I am nonverbal|Please give me a moment").split("\\|")));ScrollView scroll=new ScrollView(this);LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(20),dp(24),dp(20),dp(24));root.setFitsSystemWindows(true);root.setBackgroundColor(dark?0xff101d18:0xffeef4f0);scroll.setFillViewport(true);scroll.addView(root);setContentView(scroll);
+ public void onCreate(Bundle b){prefs=getSharedPreferences("settings",0);String appearance=prefs.getString("appearance","system");dark=appearance.equals("dark")||(appearance.equals("system")&&(getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES);setTheme(dark?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);super.onCreate(b);ManagedDiscord.INSTANCE.init(this);getWindow().setStatusBarColor(dark?0xff101d18:0xffeef4f0);getWindow().setNavigationBarColor(dark?0xff101d18:0xffeef4f0);getWindow().getDecorView().setSystemUiVisibility(dark?0:android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);prefs=getSharedPreferences("settings",0);items=new ArrayList<>(Arrays.asList(prefs.getString("phrases","Hello!|Yes|No|Thank you|I need a break|I am nonverbal|Please give me a moment").split("\\|")));ScrollView scroll=new ScrollView(this);LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(20),dp(24),dp(20),dp(24));root.setFitsSystemWindows(true);root.setBackgroundColor(dark?0xff101d18:0xffeef4f0);scroll.setFillViewport(true);scroll.addView(root);setContentView(scroll);
  TextView title=new TextView(this);title.setText(BuildConfig.QUEST_EDITION?"VelaVoice Quest":"VelaVoice");title.setTextSize(32);title.setTextColor(ink());title.setTypeface(null,Typeface.BOLD);title.setPadding(0,0,0,dp(18));root.addView(title);TextView subtitle=new TextView(this);subtitle.setText(BuildConfig.QUEST_EDITION?"Headset companion · experimental":"Your words, your way.");subtitle.setTextSize(16);subtitle.setTextColor(muted());root.addView(subtitle);
  LinearLayout boardPane=root,toolsPane=root;
  if(BuildConfig.QUEST_EDITION){
