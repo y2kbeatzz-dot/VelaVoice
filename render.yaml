@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: vela-link-discord-bridge
+    runtime: docker
+    plan: free
+    autoDeployTrigger: off
+    dockerfilePath: ./discord-relay/render/Dockerfile
+    dockerContext: ./discord-relay
+    healthCheckPath: /health
+    envVars:
+      - key: VELA_BRIDGE_KEY
+        generateValue: true
