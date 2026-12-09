@@ -36,12 +36,38 @@ public class MainActivity extends Activity{
  Button quickEdit,quickStop;
  QuickTile activeMood;
  String activeMoodTarget;
- long lastManual=0;
+ long lastManual=0, studioOrigin=0;
+ final QuickTile studioTile=new QuickTile("studio","Custom status","","",true);
+ final int[] statusSpeeds={0,10,20,30,60};
+ String[] statusEntries(){return ChatboxStudio.entries(prefs.getString("vela.studio.statuses",""));}
+ int statusSpeed(){int speed=prefs.getInt("vela.studio.speed",20);for(int v:statusSpeeds)if(speed==v)return speed;return 20;}
+ String studioPayload(QuickTile t,String reply){
+  String time=showQuestClock?android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date()):"";
+  return ChatboxStudio.format(t.payload(),time,ChatboxStudio.current(statusEntries(),statusSpeed(),android.os.SystemClock.elapsedRealtime()-studioOrigin),reply);
+ }
+ void openStudio(){
+  ScrollView scroll=new ScrollView(this);LinearLayout form=new LinearLayout(this);form.setOrientation(1);form.setPadding(dp(16),dp(12),dp(16),dp(12));scroll.addView(form);
+  form.addView(quickText("Type one custom status per line, up to 12.",false));
+  EditText field=new EditText(this);field.setHint("Mic off\nCome say hi");field.setMinLines(3);field.setGravity(android.view.Gravity.TOP);field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(1451)});field.setText(prefs.getString("vela.studio.statuses",""));styleInput(field);form.addView(field);
+  form.addView(quickText("Rotation interval",false));
+  Spinner spinner=new Spinner(this);ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Pin first status","10 seconds","20 seconds","30 seconds","60 seconds"});spinner.setAdapter(adapter);
+  for(int j=0;j<statusSpeeds.length;j++)if(statusSpeeds[j]==statusSpeed())spinner.setSelection(j);
+  form.addView(spinner);
+  CheckBox clock=new CheckBox(this);clock.setText("Show My time");clock.setTextColor(ink());clock.setChecked(showQuestClock);form.addView(clock);
+  new android.app.AlertDialog.Builder(this).setTitle("Chatbox Studio").setView(scroll).setNegativeButton("Cancel",null)
+   .setPositiveButton("Save",(dlg,which)->{
+    String raw=field.getText().toString();showQuestClock=clock.isChecked();
+    prefs.edit().putString("vela.studio.statuses",String.join("\n",ChatboxStudio.entries(raw))).putInt("vela.studio.speed",statusSpeeds[spinner.getSelectedItemPosition()]).putBoolean("vela.questClock",showQuestClock).apply();
+    if(activeMood==studioTile&&!showQuestClock&&statusEntries().length==0)stopMood("Add a custom status or turn on the clock to share.");
+    else if(activeMood!=null)startMood(activeMood);
+    else quickStatus.setText("Chatbox Studio settings saved.");
+   }).show();
+ }
  final Runnable moodTimer=new Runnable(){public void run(){
   if(activeMood==null)return;
   if(!moodTarget().equals(activeMoodTarget)){stopMood("Connection changed. Choose a mood again.");return;}
   long now=android.os.SystemClock.elapsedRealtime();
-  if(now-lastManual>=1500)sendInternal(quickReplyUntil>now?MoodStatusService.layered(activeMood.payload(),quickReply):activeMood.payload(),quickStatus,true,false);
+  if(now-lastManual>=1500)sendInternal(studioPayload(activeMood,quickReplyUntil>now?quickReply:""),quickStatus,true,false);
   handler.postDelayed(this,3000);
  }};
  String moodTarget(){return host.getText().toString().trim()+":"+port.getText().toString();}
@@ -67,17 +93,12 @@ public class MainActivity extends Activity{
   readQuick();
   LinearLayout card=new LinearLayout(this);card.setOrientation(1);card.setPadding(dp(12),dp(12),dp(12),dp(12));card.setBackground(shape(surface(),18));
   card.addView(quickText("Quick Board",true));
-  if(BuildConfig.QUEST_EDITION){
-   showQuestClock=prefs.getBoolean("vela.questClock",true);
-   CheckBox clock=new CheckBox(this);clock.setText("Show Quest time next to my mood");clock.setTextColor(ink());clock.setChecked(showQuestClock);card.addView(clock);
-   clock.setOnCheckedChangeListener((v,checked)->{
-    showQuestClock=checked;prefs.edit().putBoolean("vela.questClock",checked).apply();
-    if(activeMood!=null)startMood(activeMood);
-   });
-  }
+  showQuestClock=prefs.getBoolean("vela.questClock",true);
+  Button studio=new Button(this);studio.setText("Chatbox Studio");style(studio,false);studio.setOnClickListener(v->openStudio());card.addView(studio);
   quickEdit=new Button(this);style(quickEdit,false);quickEdit.setMinHeight(dp(44));quickEdit.setOnClickListener(v->{quickEditing=!quickEditing;renderQuick();});card.addView(quickEdit);
+  Button startStudio=new Button(this);startStudio.setText("Start custom status");style(startStudio,false);startStudio.setOnClickListener(v->{if(showQuestClock||statusEntries().length>0)startMood(studioTile);else quickStatus.setText("Add a custom status or turn on My time first.");});card.addView(startStudio);
   quickRows=new LinearLayout(this);quickRows.setOrientation(1);card.addView(quickRows);
-  quickStop=new Button(this);quickStop.setText("Stop mood status");style(quickStop,false);quickStop.setMinHeight(dp(44));quickStop.setOnClickListener(v->stopMood("Mood refresh stopped. The last message will expire."));card.addView(quickStop);
+  quickStop=new Button(this);quickStop.setText("Stop chatbox sharing");style(quickStop,false);quickStop.setMinHeight(dp(44));quickStop.setOnClickListener(v->stopMood("Mood refresh stopped. The last message will expire."));card.addView(quickStop);
   quickActive=quickText("",false);quickStatus=quickText("",false);quickStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
   card.addView(quickActive);card.addView(quickStatus);card.addView(quickText(BuildConfig.QUEST_EDITION?"Replies appear below your mood. A background service can keep it visible in VRChat.":"Replies appear below your mood while VelaVoice is in front.",false));
   root.addView(card);renderQuick();
@@ -101,7 +122,7 @@ public class MainActivity extends Activity{
    }
   }
   Button more=new Button(this);style(more,false);more.setMinHeight(dp(44));more.setText(showMoreMoods?"Fewer statuses":"More statuses");more.setOnClickListener(v->{showMoreMoods=!showMoreMoods;renderQuick();});quickRows.addView(more);
-  quickStop.setEnabled(activeMood!=null);quickActive.setText(activeMood==null?"Mood status is off.":"Mood status on: "+activeMood.payload());
+  quickStop.setEnabled(activeMood!=null);quickActive.setText(activeMood==null?"Mood status is off.":(activeMood==studioTile?"Custom status is on.":"Mood status on: "+activeMood.payload()));
  }
  void editQuick(QuickTile t){
   ScrollView sc=new ScrollView(this);LinearLayout form=new LinearLayout(this);form.setOrientation(1);form.setPadding(dp(16),dp(8),dp(16),dp(8));sc.addView(form);
@@ -128,18 +149,18 @@ public class MainActivity extends Activity{
   String h=host.getText().toString().trim();int p;
   try{p=Integer.parseInt(port.getText().toString());}catch(NumberFormatException e){p=0;}
   if(h.isEmpty()||p<1||p>65535){quickStatus.setText("Enter a VRChat IP and port first.");return;}
-  handler.removeCallbacks(moodTimer);activeMood=t;activeMoodTarget=moodTarget();quickReply="";quickReplyUntil=0;renderQuick();
+  handler.removeCallbacks(moodTimer);activeMood=t;studioOrigin=android.os.SystemClock.elapsedRealtime();activeMoodTarget=moodTarget();quickReply="";quickReplyUntil=0;renderQuick();
   if(BuildConfig.QUEST_EDITION){
    try{
     MoodStatusService.ipv4(h);
     prefs.edit().putString("host",h).putString(questTarget?"questHost":"pcHost",h).putString("port",Integer.toString(p)).apply();
     MoodStatusService.failure="";
     android.content.Intent i=new android.content.Intent(this,MoodStatusService.class).setAction(MoodStatusService.START);
-    i.putExtra("id",t.id).putExtra("text",t.payload()).putExtra("host",h).putExtra("port",p).putExtra("clock",showQuestClock);
+    i.putExtra("id",t.id).putExtra("text",t.payload()).putExtra("host",h).putExtra("port",p).putExtra("clock",showQuestClock).putExtra("statuses",statusEntries()).putExtra("speed",statusSpeed());
     startForegroundService(i);quickStatus.setText("Starting Quest background status…");
     handler.postDelayed(()->syncQuestMood(true),650);
    }catch(Exception e){stopMood("Could not start Quest status: "+e.getMessage());}
-  }else{sendInternal(t.payload(),quickStatus,true,true);handler.postDelayed(moodTimer,3000);}
+  }else{sendInternal(studioPayload(t,""),quickStatus,true,true);handler.postDelayed(moodTimer,3000);}
  }
  void stopMood(String msg){
   handler.removeCallbacks(moodTimer);activeMood=null;activeMoodTarget=null;quickReply="";quickReplyUntil=0;
@@ -151,7 +172,8 @@ public class MainActivity extends Activity{
   MoodStatusService.Session s=MoodStatusService.active;
   activeMood=null;activeMoodTarget=null;
   if(s!=null){
-   for(QuickTile t:quickTiles)if(t.id.equals(s.id)){activeMood=t;activeMoodTarget=s.host+":"+s.port;break;}
+   if(studioTile.id.equals(s.id)){activeMood=studioTile;activeMoodTarget=s.host+":"+s.port;}
+   else for(QuickTile t:quickTiles)if(t.id.equals(s.id)){activeMood=t;activeMoodTarget=s.host+":"+s.port;break;}
   }
   if(!MoodStatusService.failure.isEmpty())quickStatus.setText(MoodStatusService.failure);
   else if(report)quickStatus.setText(activeMood==null?"Quest background status is off.":"Quest background status is on. Switch to VRChat to try it.");
@@ -201,6 +223,6 @@ public class MainActivity extends Activity{
   if(report)output.setText("Please wait before sending again.");return;
  }
  last=android.os.SystemClock.elapsedRealtime();
- final String payload=current==null?s:MoodStatusService.layered(current.payload(),s);
+ final String payload=current==null?s:studioPayload(current,s);
  if(current!=null){quickReply=s;quickReplyUntil=last+8500;}prefs.edit().putString("host",h).putString(questTarget?"questHost":"pcHost",h).putString("port",p).apply();new Thread(()->{try(DatagramSocket socket=new DatagramSocket()){ByteArrayOutputStream out=new ByteArrayOutputStream();osc(out,"/chatbox/input");osc(out,",sTF");osc(out,payload);byte[] data=out.toByteArray();socket.send(new DatagramPacket(data,data.length,InetAddress.getByName(h),n));if(report)runOnUiThread(()->output.setText("Sent to network. Check VRChat."));}catch(Exception e){if(report)runOnUiThread(()->output.setText("Send failed: "+e.getMessage()));}}).start();}
 }
