@@ -1,0 +1,55 @@
+name: Build Quest Discord Media Beta 7
+on:
+  push:
+    branches: [release/quest-media-beta7]
+permissions:
+  contents: read
+env:
+  VELA_RELAY_ORIGIN: 'https://vela-link.crystal999bots.workers.dev'
+jobs:
+  quest:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build and verify Quest APK
+        run: |
+          gradle -p mobile/android "-PdiscordRelayOrigin=$VELA_RELAY_ORIGIN" assembleQuestDebug
+          cp mobile/android/app/build/outputs/apk/quest/debug/app-quest-debug.apk VelaVoice-Quest-2.1.0-beta.7.apk
+          unzip -tq VelaVoice-Quest-2.1.0-beta.7.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify VelaVoice-Quest-2.1.0-beta.7.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging VelaVoice-Quest-2.1.0-beta.7.apk | grep -F "name='io.github.y2kbeatzz.velavoice.quest' versionCode='12' versionName='2.1.0-beta.7'"
+          sha256sum VelaVoice-Quest-2.1.0-beta.7.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Quest-Beta-7
+          path: |
+            VelaVoice-Quest-2.1.0-beta.7.apk
+            SHA256SUMS.txt
+          if-no-files-found: error
+  preview:
+    needs: quest
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Quest-Beta-7
+      - name: Publish standalone Quest APK as prerelease
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          gh release create v2.1.0-beta.7 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "VelaVoice Quest 2.1.0 Beta 7" --notes "Quest-only test build. Shows Discord playback progress when available, otherwise labels time since detection as Seen. The Discord dialog shows activity and connection status. Stable downloads are unchanged." VelaVoice-Quest-2.1.0-beta.7.apk SHA256SUMS.txt
