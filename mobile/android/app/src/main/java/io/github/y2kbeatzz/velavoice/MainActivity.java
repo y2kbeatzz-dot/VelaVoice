@@ -45,13 +45,13 @@ public class MainActivity extends Activity{
  int statusSpeed(){int speed=prefs.getInt("vela.studio.speed",20);for(int v:statusSpeeds)if(speed==v)return speed;return 20;}
  String studioPayload(QuickTile t,String reply){
   String time=showQuestClock?android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date()):"";
-  return ChatboxStudio.format(t.payload(),time,ChatboxStudio.current(statusEntries(),statusSpeed(),android.os.SystemClock.elapsedRealtime()-studioOrigin),ManagedDiscord.INSTANCE.media,reply);
+  return ChatboxStudio.format(t.payload(),time,ChatboxStudio.current(statusEntries(),statusSpeed(),android.os.SystemClock.elapsedRealtime()-studioOrigin),ManagedDiscord.INSTANCE.mediaForChatbox(),reply);
  }
  void openDiscordMedia(){
   ManagedDiscord link=ManagedDiscord.INSTANCE;
   if(!link.available()){new android.app.AlertDialog.Builder(this).setTitle("Connect Discord").setMessage("One-time Discord linking isn’t online yet. Chatbox Studio still works without it.").setPositiveButton("OK",null).show();return;}
   if(link.linked()){
-   new android.app.AlertDialog.Builder(this).setTitle("Discord connected").setMessage("VelaVoice only shares Listening or Watching while Chatbox sharing is running.")
+   new android.app.AlertDialog.Builder(this).setTitle("Discord connected").setMessage("VelaVoice only shares Listening or Watching while Chatbox sharing is running.\n\n"+link.mediaStatus())
     .setNegativeButton("Close",null).setNeutralButton("Unlink",(d,w)->link.unlink((status,data)->quickStatus.setText(status==200||status==401?"Discord unlinked.":"Media sharing is off. Try Unlink again when connected.")))
     .setPositiveButton(link.sharing()?"Stop media sharing":"Share Discord media",(d,w)->{
      link.setSharing(!link.sharing());quickStatus.setText(link.sharing()?"Discord media sharing is enabled.":"Discord media sharing is off.");
