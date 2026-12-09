@@ -9,6 +9,37 @@
   let editing=false, edited=null, active=null, timer=0, pending=false, lastManual=0, reply=null;
   const target = () => [E('host').value.trim(), Number(E('port').value)];
   const sameTarget = (a,b) => a[0]===b[0]&&a[1]===b[1];
+  const settingsKey='vela.chatboxStudio.v1';
+  let config={clock:true,media:false,seconds:20,entries:[]};
+  try {const s=JSON.parse(localStorage.getItem(settingsKey)||'null');if(s){
+    config={clock:s.clock!==false,media:s.media===true,seconds:[0,10,20,30,60].includes(s.seconds)?s.seconds:20,entries:Array.isArray(s.entries)?s.entries.filter(x=>typeof x==='string'&&x.trim()).slice(0,12).map(x=>x.slice(0,120)):[]};
+  }} catch {}
+  let origin=Date.now(), media=null, feedPending=false;
+  const setControls=()=>{E('qb-clock').checked=config.clock;E('qb-media').checked=config.media;E('qb-seconds').value=String(config.seconds);E('qb-statuses').value=config.entries.join('\n')};
+  const composed=(reply='')=>window.velaChatbox.format({
+    mood:active?.id?messageFor(tiles.find(t=>t.id===active.id)):'',
+    time:config.clock?new Date().toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}):'',
+    status:window.velaChatbox.rotate(config.entries,config.seconds,Date.now()-origin),
+    media:config.media?media:null,reply
+  });
+  async function readMedia(){
+    if(!config.media||!active||feedPending)return;
+    feedPending=true;
+    try{
+      const v=await window.crystal.media();
+      media=config.media?v.media:null;
+      E('qb-studio-feedback').textContent=!v.configured?'Discord bot is not configured.':v.unavailable?'Discord rejected the bot connection. Check its credentials and Presence Intent.':media?'Discord media detected.':'No shared Discord media activity.';
+    }catch {media=null;E('qb-studio-feedback').textContent='Discord media is unavailable.'}finally {feedPending=false}
+  }
+  E('qb-studio-save').onclick=()=>{
+    const next={clock:E('qb-clock').checked,media:E('qb-media').checked,seconds:Number(E('qb-seconds').value),entries:E('qb-statuses').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).slice(0,12).map(s=>s.slice(0,120))};
+    try{localStorage.setItem(settingsKey,JSON.stringify(next))}catch {E('qb-studio-feedback').textContent='Could not save Chatbox Studio settings.';return}
+    config=next;origin=Date.now();if(!config.media){media=null;void window.crystal.stopMedia()}
+    setControls();E('qb-studio-feedback').textContent='Settings saved. Use Start chatbox or choose a mood to share.';
+    if(active){void readMedia();void refresh()}
+  };
+  E('qb-studio-start').onclick=()=>{if(config.entries.length||config.clock||config.media)start(null);else E('qb-studio-feedback').textContent='Add a status, or enable the clock or Discord media first.'};
+  setControls();
   function render() {
     E('qb-replies').replaceChildren(); E('qb-moods').replaceChildren(); E('qb-extra').replaceChildren();
     for(const tile of tiles){
@@ -22,22 +53,14 @@
     }
     E('qb-edit').textContent=editing?'Done editing':'Edit tiles';E('qb-edit').setAttribute('aria-pressed',String(editing));
     E('qb-stop').disabled=!active;
-    E('qb-active').textContent=active?'Mood status on: '+messageFor(tiles.find(t=>t.id===active.id)):'Mood status is off.';
+    E('qb-active').textContent=active?(active.id?'Mood status on: '+messageFor(tiles.find(t=>t.id===active.id)):'Chatbox sharing is on.'):'Chatbox sharing is off.';
   }
   async function sendReply(tile) { await send(messageFor(tile),E('qb-feedback')); }
-  const oneLine = s => s.trim().replace(/\s+/g,' ');
-  function clip(chars,budget){return chars.length<=budget?chars.join(''):chars.slice(0,budget-1).join('')+'…'}
-  function combine(mood,text){
-    const a=[...oneLine(mood)],b=[...oneLine(text)];
-    const n=Math.min(a.length, Math.max(96, 143-b.length));
-    return clip(a,n)+'\n'+clip(b,143-n);
-  }
-  const activeText = () => messageFor(tiles.find(t=>t.id===active.id));
   window.velaMoodReply = {
     prepare(text){
       if(!active||!sameTarget(active.target,target())||typeof text!=='string'||!text.trim()||text.includes('\0')||[...text].length>144)return null;
       lastManual=Date.now();
-      return {id:active.id,host:active.target[0],port:active.target[1],text,payload:combine(activeText(),text)};
+      return {id:active.id,host:active.target[0],port:active.target[1],text,payload:composed(text)};
     },
     sent(context){
       if(active?.id===context.id&&sameTarget(active.target,[context.host,context.port]))reply={text:context.text,until:Date.now()+8500};
@@ -46,7 +69,11 @@
   async function refresh(force=false) {
     if(!active||pending||(!force&&Date.now()-lastManual<1500))return;
     if(!sameTarget(active.target,target())){stop('Connection changed. Choose a mood to share it again.');return}
-    const id=active.id;const text=reply&&reply.until>Date.now()?combine(activeText(),reply.text):activeText();
+    const session=active;
+    await readMedia();
+    if(active!==session||pending)return;
+    const id=active.id;const text=composed(reply&&reply.until>Date.now()?reply.text:'');
+    if(!text)return;
     pending=true;
     try{
       const [host,port]=active.target;
@@ -58,13 +85,14 @@
   function start(tile) {
     const next=target();
     if(!next[0]||!Number.isInteger(next[1])||next[1]<1||next[1]>65535){E('qb-feedback').textContent='Enter a VRChat IP and port first.';return}
-    active={id:tile.id,target:next};reply=null;
+    active={id:tile?.id??null,target:next};reply=null;origin=Date.now();
     if(!timer)timer=setInterval(refresh,3000);
     render();void refresh(true);
+    if(!tile)return;
     const extra=tiles.indexOf(tile)>=11;const row=E(extra?'qb-extra':'qb-moods');const b=[...row.children][tiles.filter(t=>t.mood&&(tiles.indexOf(t)>=11)===extra).findIndex(t=>t.id===tile.id)];b?.focus();
   }
   function stop(note='Mood refresh stopped. The last Chatbox message will expire.'){
-    clearInterval(timer);timer=0;active=null;reply=null;E('qb-feedback').textContent=note;render();
+    clearInterval(timer);timer=0;active=null;reply=null;media=null;void window.crystal.stopMedia();E('qb-feedback').textContent=note;render();
   }
   function edit(tile){
     edited=tile.id;E('qb-label').value=tile.label;E('qb-emoji').value=tile.emoji;E('qb-message').value=tile.message;E('qb-limit').textContent='';
