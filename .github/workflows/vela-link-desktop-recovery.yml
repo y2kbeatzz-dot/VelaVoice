@@ -1,0 +1,34 @@
+name: Publish ready Vela Link Windows and Linux builds
+on:
+  push:
+    branches: [release/vela-link-desktop-recovery]
+    paths: [.github/workflows/vela-link-desktop-recovery.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  attach:
+    runs-on: ubuntu-22.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          run=48309715145
+          source=aafe396d555f29394360eb0d6c9d1857f10989e0
+          tag=v2.1.0-beta.5
+          test "$(gh api "repos/$repo/actions/runs/$run" --jq .head_sha)" = "$source"
+          test "$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha)" = "$source"
+          gh release view "$tag" --repo "$repo" --json isPrerelease,isDraft | jq -e '.isPrerelease and (.isDraft|not)'
+          gh run download "$run" --repo "$repo" --name VelaVoice-MacRelay-windows-latest-development --dir desktop
+          gh run download "$run" --repo "$repo" --name VelaVoice-MacRelay-ubuntu-22.04-development --dir desktop
+          cd desktop
+          if [ -f 'VelaVoice Setup 2.1.0-beta.5.exe' ]; then mv 'VelaVoice Setup 2.1.0-beta.5.exe' VelaVoice.Setup.2.1.0-beta.5.exe; fi
+          test -s VelaVoice.Setup.2.1.0-beta.5.exe
+          test -s VelaVoice-2.1.0-beta.5.AppImage
+          for asset in VelaVoice.Setup.2.1.0-beta.5.exe VelaVoice-2.1.0-beta.5.AppImage; do
+            if ! gh release view "$tag" --repo "$repo" --json assets | jq -e --arg name "$asset" 'any(.assets[]; .name == $name)' >/dev/null; then
+              gh release upload "$tag" "$asset" --repo "$repo"
+            fi
+          done
