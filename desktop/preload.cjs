@@ -1,1 +1,1 @@
-const {contextBridge,ipcRenderer}=require('electron');contextBridge.exposeInMainWorld('crystal',{discover:()=>ipcRenderer.invoke('discover'),send:(host,port,text)=>ipcRenderer.invoke('send',host,port,text)});
+const {contextBridge,ipcRenderer}=require('electron');contextBridge.exposeInMainWorld('crystal',{media:()=>ipcRenderer.invoke('media'),stopMedia:()=>ipcRenderer.invoke('stop-media'),discover:()=>ipcRenderer.invoke('discover'),send:(host,port,text)=>ipcRenderer.invoke('send',host,port,text)});
