@@ -1,0 +1,14 @@
+name = "vela-link"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+
+[[durable_objects.bindings]]
+name = "VELA_LINK"
+class_name = "VelaLink"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["VelaLink"]
+
+[observability]
+enabled = false
