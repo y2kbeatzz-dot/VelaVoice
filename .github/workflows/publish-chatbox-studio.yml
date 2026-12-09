@@ -1,0 +1,47 @@
+name: Publish Chatbox Studio beta downloads
+on:
+  push:
+    branches: [release/chatbox-studio-preview]
+    paths: [.github/workflows/publish-chatbox-studio.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-22.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify and publish preview installers
+        run: |
+          set -euo pipefail
+          run=48303639902
+          tag=v2.1.0-beta.2
+          sha=d895f55ac35839e856fee03055c76a62522d53e3
+          repo="$GITHUB_REPOSITORY"
+          test "$(gh api "repos/$repo/actions/runs/$run" --jq .head_sha)" = "$sha"
+          out="$RUNNER_TEMP/chatbox-release"
+          mkdir -p "$out"
+          for edition in Quest Android ubuntu-22.04 windows-latest; do
+            gh run download "$run" --repo "$repo" --name "VelaVoice-Chatbox-Studio-$edition-preview" --dir "$out"
+          done
+          cd "$out"
+          if [ -f "VelaVoice Setup 2.1.0-beta.2.exe" ]; then mv "VelaVoice Setup 2.1.0-beta.2.exe" VelaVoice.Setup.2.1.0-beta.2.exe; fi
+          for edition in Quest Android; do unzip -tq "VelaVoice-$edition-2.1.0-beta.2.apk"; done
+          test "$(od -An -N2 -tx1 VelaVoice.Setup.2.1.0-beta.2.exe | tr -d ' \n')" = 4d5a
+          test "$(od -An -N4 -tx1 VelaVoice-2.1.0-beta.2.AppImage | tr -d ' \n')" = 7f454c46
+          if gh run download "$run" --repo "$repo" --name VelaVoice-Chatbox-Studio-macos-15-preview --dir "$out"; then
+            test -s VelaVoice-2.1.0-beta.2-arm64.dmg
+          fi
+          notes="Chatbox Studio preview: labeled mood and clock, typed statuses with rotation or pin, and opt-in Discord Listening/Watching from a bot shared in the same server (Presence Intent required). Games are ignored; replies stay at the bottom. Live Discord and Quest background behavior still need device testing. iPhone is not part of this preview. Android and Quest APKs are debug-signed."
+          if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$repo" --target "$sha" --prerelease --latest=false --title "VelaVoice 2.1.0 Beta 2 · Chatbox Studio" --notes "$notes"
+          fi
+          test "$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha)" = "$sha"
+          gh release view "$tag" --repo "$repo" --json isDraft,isPrerelease | jq -e '(.isDraft|not) and .isPrerelease'
+          shopt -s nullglob
+          for asset in *.apk *.exe *.AppImage *.dmg; do
+            if ! gh release view "$tag" --repo "$repo" --json assets | jq -e --arg name "$asset" 'any(.assets[]; .name == $name)' >/dev/null; then
+              gh release upload "$tag" "$asset" --repo "$repo"
+            fi
+          done
