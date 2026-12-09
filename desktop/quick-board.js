@@ -28,7 +28,7 @@
     try{
       const v=await window.crystal.media();
       media=config.media?v.media:null;
-      E('qb-studio-feedback').textContent=!v.configured?'Discord bot is not configured.':v.unavailable?'Discord rejected the bot connection. Check its credentials and Presence Intent.':media?'Discord media detected.':'No shared Discord media activity.';
+      E('qb-studio-feedback').textContent=!v.available?'One-click Discord isn’t online yet.':!v.linked?'Connect Discord first.':media?'Discord media detected.':'No shared Discord media activity.';
     }catch {media=null;E('qb-studio-feedback').textContent='Discord media is unavailable.'}finally {feedPending=false}
   }
   E('qb-studio-save').onclick=()=>{
@@ -39,7 +39,35 @@
     if(active){void readMedia();void refresh()}
   };
   E('qb-studio-start').onclick=()=>{if(config.entries.length||config.clock||config.media)start(null);else E('qb-studio-feedback').textContent='Add a status, or enable the clock or Discord media first.'};
-  setControls();
+  const writeConfig=()=>localStorage.setItem(settingsKey,JSON.stringify(config));
+  let linking=false;
+  function linkedState(v){E('qb-link-discord').disabled=!!v.linked||linking;E('qb-unlink-discord').hidden=!v.linked}
+  async function showLinkState(){try{linkedState(await window.crystal.discordState())}catch{}}
+  async function linkDiscord(){
+    if(linking)return;
+    linking=true;E('qb-link-discord').disabled=true;
+    try{
+      const mode=await window.crystal.discordState();
+      if(!mode.available)throw Error('One-click Discord isn’t online yet.');
+      config.media=false;media=null;writeConfig();setControls();
+      await window.crystal.discordBegin();
+      E('qb-studio-feedback').textContent='Authorize in Discord, then come back here.';
+      for(let i=0;i<100;i++){
+        await new Promise(r=>setTimeout(r,3000));
+        const v=await window.crystal.discordFinish();if(v.pending)continue;
+        if(v.linked){E('qb-studio-feedback').textContent=v.canRemember?'Linked. Turn on Share Discord media when you’re ready.':'Linked for this session. Secure system storage isn’t available.';return}
+        throw Error('The link didn’t finish. Try again.');
+      }
+      throw Error('The link expired. Try again.');
+    }catch(e){E('qb-studio-feedback').textContent=e.message;void window.crystal.discordCancel()}
+    finally{linking=false;void showLinkState()}
+  }
+  E('qb-link-discord').onclick=linkDiscord;
+  E('qb-unlink-discord').onclick=async()=>{config.media=false;media=null;writeConfig();setControls();
+    try{await window.crystal.discordUnlink();E('qb-studio-feedback').textContent='Discord unlinked.'}catch(e){E('qb-studio-feedback').textContent=e.message}
+    void showLinkState();
+  };
+  setControls();void showLinkState();
   function render() {
     E('qb-replies').replaceChildren(); E('qb-moods').replaceChildren(); E('qb-extra').replaceChildren();
     for(const tile of tiles){
