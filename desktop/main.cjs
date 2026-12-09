@@ -24,4 +24,5 @@ ipcMain.handle('discord-state',()=>discord.state());
 ipcMain.handle('discord-begin',()=>discord.begin());
 ipcMain.handle('discord-finish',()=>discord.finish());
 ipcMain.handle('discord-unlink',()=>discord.unlink());
+ipcMain.handle('discord-pair-mac',(_event,code)=>discord.pair(code));
 ipcMain.handle('discord-cancel',()=>discord.cancel());
