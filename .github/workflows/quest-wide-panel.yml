@@ -1,7 +1,7 @@
-name: Build and publish VelaVoice Quest wide panel
+name: Build and publish VelaVoice Quest auto connect
 on:
   push:
-    branches: [release/quest-wide-panel]
+    branches: [release/quest-auto-connect]
 permissions:
   contents: read
 jobs:
@@ -34,13 +34,13 @@ jobs:
           grep 'android:minWidth' quest-manifest.txt
           if grep -q 'android:defaultWidth' phone-manifest.txt; then exit 1; fi
           "$aapt" dump badging "$quest" > quest-badging.txt
-          grep -F "versionName='2.1.0-beta.3'" quest-badging.txt
-          cp "$quest" VelaVoice-Quest-2.1.0-beta.3.apk
-          unzip -tq VelaVoice-Quest-2.1.0-beta.3.apk
+          grep -F "versionName='2.1.0-beta.4'" quest-badging.txt
+          cp "$quest" VelaVoice-Quest-2.1.0-beta.4.apk
+          unzip -tq VelaVoice-Quest-2.1.0-beta.4.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: VelaVoice-Quest-2.1.0-beta.3
-          path: VelaVoice-Quest-2.1.0-beta.3.apk
+          name: VelaVoice-Quest-2.1.0-beta.4
+          path: VelaVoice-Quest-2.1.0-beta.4.apk
           if-no-files-found: error
   publish:
     needs: quest
@@ -50,19 +50,19 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: VelaVoice-Quest-2.1.0-beta.3
-      - name: Publish the Quest-only Beta 3
+          name: VelaVoice-Quest-2.1.0-beta.4
+      - name: Publish the Quest-only Beta 4
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=v2.1.0-beta.3
-          asset=VelaVoice-Quest-2.1.0-beta.3.apk
+          tag=v2.1.0-beta.4
+          asset=VelaVoice-Quest-2.1.0-beta.4.apk
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
             if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets | jq -e --arg name "$asset" 'any(.assets[]; .name == $name)' >/dev/null; then
               gh release upload "$tag" "$asset" --repo "$GITHUB_REPOSITORY"
             fi
           else
-            gh release create "$tag" "$asset" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --prerelease --title "VelaVoice 2.1.0 Beta 3 · Quest Wide Panel" --notes "Quest-only preview: a larger default panel, system resizing, and a responsive layout with large buttons. Retains Chatbox Studio. Android phone and desktop users can keep Beta 2. Real headset testing is pending. Debug-signed APK."
+            gh release create "$tag" "$asset" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --prerelease --title "VelaVoice 2.1.0 Beta 4 · Quest Auto Connect" --notes "Quest-only preview: the wider resizable panel is standard. In standalone mode VelaVoice automatically selects VRChat on the headset, no Wi-Fi scan needed. In VRChat, OSC must be enabled. PCVR can still use discovery. Retains Chatbox Studio and the existing manual Discord media setup; one-click linking is not included. Real headset testing is pending. Debug-signed APK."
           fi
