@@ -4,9 +4,25 @@ function mediaOf(activities){
  for(const a of Array.isArray(activities)?activities:[]){
   if(!a||![2,3].includes(a.type)||/^vrchat$/i.test(clean(a.name)))continue;
   const text=clean(a.details)||clean(a.state)||clean(a.name);
-  if(text)return {label:a.type===2?'Listening to':'Watching',text};
+  if(text){
+   const start=a.timestamps?.start,end=a.timestamps?.end;
+   const timing=Number.isSafeInteger(start)&&Number.isSafeInteger(end)&&start>0&&end>start?{start,end}:null;
+   return {label:a.type===2?'Listening to':'Watching',text,...timing};
+  }
  }
  return null;
+}
+function timecode(ms){
+ const s=Math.floor(ms/1000),tail=String(s%60).padStart(2,'0'),minutes=Math.floor(s/60);
+ return minutes<60?minutes+':'+tail:Math.floor(minutes/60)+':'+String(minutes%60).padStart(2,'0')+':'+tail;
+}
+function displayMedia(media,now){
+ if(!media)return null;
+ const {label,text,start,end}=media;
+ // Never infer duration from activity creation time or from a missing endpoint.
+ if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||end-start<1000||now>=end)return {label,text};
+ const progress=timecode(Math.max(0,now-start))+'/'+timecode(end-start);
+ return {label,text:progress+' · '+text};
 }
 function createPresence(token,guildId,{Socket=globalThis.WebSocket,now=Date.now}={}){
  const watched=new Map();
@@ -56,10 +72,10 @@ function createPresence(token,guildId,{Socket=globalThis.WebSocket,now=Date.now}
    if(!e){e={media:null,until:0};watched.set(id,e);if(ready)request([id]);}
    e.until=now()+30000;
    if(!ws&&!retry)connect();
-   return e.media;
+   return displayMedia(e.media,now());
   },
   forget(id){watched.delete(id);},
   close(){closed=true;clearTimeout(retry);clearInterval(beat);watched.clear();ws?.close();}
  };
 }
-module.exports={createPresence,mediaOf};
+module.exports={createPresence,mediaOf,displayMedia};
