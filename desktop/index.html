@@ -39,7 +39,17 @@
  <h3>Quick replies</h3><div id="qb-replies" class="qb-row"></div>
  <h3>How I’m doing</h3><div id="qb-moods" class="qb-row"></div>
  <details><summary>More statuses</summary><div id="qb-extra" class="qb-row"></div></details>
- <div class="actions"><button type="button" id="qb-stop" disabled>Stop mood status</button></div>
+ <div class="actions"><button type="button" id="qb-stop" disabled>Stop chatbox sharing</button></div>
+ <details><summary>Chatbox Studio</summary>
+  <label for="qb-statuses">Custom statuses (one per line, up to 12)</label>
+  <textarea id="qb-statuses" rows="4" maxlength="1451" placeholder="Mic off&#10;Come say hi"></textarea>
+  <label for="qb-seconds">Rotate status</label><select id="qb-seconds"><option value="0">Pin first status</option><option value="10">Every 10 seconds</option><option value="20">Every 20 seconds</option><option value="30">Every 30 seconds</option><option value="60">Every minute</option></select>
+  <p><label><input id="qb-clock" type="checkbox" style="width:auto;min-height:auto"> Show My time</label></p>
+  <p><label><input id="qb-media" type="checkbox" style="width:auto;min-height:auto"> Share Discord media activity in VRChat</label></p>
+  <p class="muted">Only Listening and Watching are shared. Discord bot setup is required; games are never forwarded.</p>
+  <div class="actions"><button id="qb-studio-save" type="button">Save studio settings</button><button id="qb-studio-start" type="button">Start chatbox</button></div>
+  <p id="qb-studio-feedback" class="muted" role="status"></p>
+ </details>
  <p id="qb-active" class="muted" aria-live="polite"></p><p id="qb-feedback" role="status" class="muted"></p>
 </section>
 <section class="panel board"><div class="heading"><div><div class="eyebrow">Communication board</div><h2>What would you like to say?</h2></div><button id="edit" aria-pressed="false">Edit phrases</button></div><p class="muted">Tap a phrase to send it to your VRChat chatbox.</p><div id="phrases"></div></section>
@@ -55,4 +65,4 @@
   <div class="actions"><button class="primary" type="submit">Save tile</button><button id="qb-cancel" type="button">Cancel</button></div>
  </form>
 </dialog>
-<script src="renderer.js"></script><script src="quick-board.js"></script></body></html>
+<script src="renderer.js"></script><script src="chatbox-format.js"></script><script src="quick-board.js"></script></body></html>
