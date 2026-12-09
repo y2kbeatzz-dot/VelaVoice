@@ -41,7 +41,7 @@
   E('qb-studio-start').onclick=()=>{if(config.entries.length||config.clock||config.media)start(null);else E('qb-studio-feedback').textContent='Add a status, or enable the clock or Discord media first.'};
   const writeConfig=()=>localStorage.setItem(settingsKey,JSON.stringify(config));
   let linking=false;
-  function linkedState(v){E('qb-link-discord').disabled=!!v.linked||linking;E('qb-unlink-discord').hidden=!v.linked}
+  function linkedState(v){E('qb-link-discord').disabled=!!v.linked||linking;E('qb-unlink-discord').hidden=!v.linked;E('qb-pair-mac').hidden=!!v.linked}
   async function showLinkState(){try{linkedState(await window.crystal.discordState())}catch{}}
   async function linkDiscord(){
     if(linking)return;
@@ -63,6 +63,16 @@
     finally{linking=false;void showLinkState()}
   }
   E('qb-link-discord').onclick=linkDiscord;
+  E('qb-pair-mac').onclick=()=>{E('qb-mac-code').value='';E('qb-mac-message').textContent='';E('qb-mac-dialog').showModal()};
+  E('qb-mac-cancel').onclick=()=>{E('qb-mac-code').value='';E('qb-mac-dialog').close()};
+  E('qb-mac-form').onsubmit=async e=>{
+    e.preventDefault();
+    const code=E('qb-mac-code').value.trim();E('qb-mac-code').value='';
+    try{
+      const v=await window.crystal.discordPairMac(code);config.media=false;media=null;writeConfig();setControls();
+      E('qb-mac-dialog').close();linkedState(v);E('qb-studio-feedback').textContent='Mac linked. Turn on Share Discord media when ready.';
+    }catch(e){E('qb-mac-message').textContent=e.message}
+  };
   E('qb-unlink-discord').onclick=async()=>{config.media=false;media=null;writeConfig();setControls();
     try{await window.crystal.discordUnlink();E('qb-studio-feedback').textContent='Discord unlinked.'}catch(e){E('qb-studio-feedback').textContent=e.message}
     void showLinkState();
