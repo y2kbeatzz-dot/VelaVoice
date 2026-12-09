@@ -113,6 +113,8 @@ struct ContentView: View {
  @AppStorage("vela.studio.seconds") private var studioSeconds=20
  @AppStorage("vela.studio.clock") private var studioClock=true
  @State private var studioOrigin=Date()
+ @State private var showMacPair=false
+ @State private var macPairCode=""
  @AppStorage("vela.quickBoard.v1") private var quickBoardData = ""
  @State private var quickEditing = false
  @State private var editingTile: MoodTile?
@@ -198,7 +200,8 @@ struct ContentView: View {
      Toggle("Share Discord media",isOn:Binding(get:{discord.sharing},set:{discord.setSharing($0)}))
      Button("Unlink Discord",role:.destructive){Task{await discord.unlink()}}
     }else{
-     Button("Connect Discord"){Task{await discord.connect{_ = openURL($0)}}}.disabled(discord.busy)
+     Button("Connect Discord"){macPairCode="";showMacPair=true}.disabled(discord.busy)
+     Button("Use a hosted Vela Link"){Task{await discord.connect{_ = openURL($0)}}}.disabled(discord.busy)
     }
     if !discord.detail.isEmpty {Text(discord.detail).font(.caption).foregroundStyle(.secondary)}
    }
@@ -353,6 +356,11 @@ struct ContentView: View {
   }
   .onChange(of:host){_,_ in if activeMood != nil { stopMood("Connection changed. Choose a mood again.") } }
   .onChange(of:port){_,_ in if activeMood != nil { stopMood("Connection changed. Choose a mood again.") } }
+  .alert("Pair with Vela Link on Mac",isPresented:$showMacPair) {
+   SecureField("One-time Mac code",text:$macPairCode)
+   Button("Pair"){let code=macPairCode.trimmingCharacters(in:.whitespacesAndNewlines);macPairCode="";Task{await discord.pairMac(code)}}
+   Button("Cancel",role:.cancel){macPairCode=""}
+  } message: { Text("Paste the one-time code from your Mac. Both devices must be on the same private Wi-Fi.") }
   .sheet(item:$editingTile){ tile in MoodEditor(tile:tile,save:saveTile) }
   .sheet(isPresented:$showCreator) { NavigationStack { ScrollView { VStack(alignment:.leading,spacing:20) {
     Image(systemName:"bubble.left.and.bubble.right.fill").font(.system(size:54)).foregroundStyle(.white).frame(width:96,height:96).background(solidEmerald,in:RoundedRectangle(cornerRadius:28))
