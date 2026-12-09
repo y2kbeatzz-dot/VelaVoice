@@ -1,0 +1,52 @@
+name: Publish verified Discord Connect Beta 6 packages
+on:
+  push:
+    branches: [release/discord-connect-beta6-publish]
+    paths: [.github/workflows/publish-discord-connect-beta6.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-22.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Attach verified candidates from the exact build run
+        run: |
+          set -euo pipefail
+          run=48314583920
+          source=dee39ca986a2cddeb11373b0bbd67b582957ae4b
+          tag=v2.1.0-beta.6
+          repo="$GITHUB_REPOSITORY"
+          test "$(gh api "repos/$repo/actions/runs/$run" --jq .head_sha)" = "$source"
+          mkdir preview
+          for attempt in {1..15}; do
+            if gh run download "$run" --repo "$repo" --name vela-link-android-beta6 --dir preview; then break; fi
+            sleep 7
+          done
+          for f in VelaVoice-Quest-2.1.0-beta.6.apk VelaVoice-Android-2.1.0-beta.6.apk; do unzip -tq "preview/$f"; done
+          if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$repo" --target "$source" --prerelease --latest=false --title "VelaVoice 2.1.0 Beta 6 · Discord Connect" --notes "Discord Connect is preconfigured. Choose Connect Discord, approve the sign-in on Discord, then opt in to media sharing. Only Listening and Watching get forwarded; games do not. The account must share a server with Vela Link. Keeps the wide Quest panel and standalone auto-connect. No Mac helper or Terminal needed. iPhone requires IPA signing. A real headset and Discord playback test is still pending."
+          fi
+          test "$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha)" = "$source"
+          gh release view "$tag" --repo "$repo" --json isPrerelease,isDraft | jq -e '.isPrerelease and (.isDraft|not)'
+          upload(){
+            local file="$1" name="${1##*/}"
+            if ! gh release view "$tag" --repo "$repo" --json assets | jq -e --arg n "$name" 'any(.assets[]; .name == $n)' >/dev/null; then gh release upload "$tag" "$file" --repo "$repo"; fi
+          }
+          for f in preview/*.apk; do upload "$f"; done
+          for variant in ios-beta6 desktop-windows-latest desktop-ubuntu-22.04 desktop-macos-15; do
+            if gh run download "$run" --repo "$repo" --name "vela-link-$variant" --dir preview; then
+              echo "Downloaded $variant."
+            else
+              echo "$variant is not available yet."
+            fi
+          done
+          if [ -f 'preview/VelaVoice Setup 2.1.0-beta.6.exe' ]; then mv 'preview/VelaVoice Setup 2.1.0-beta.6.exe' preview/VelaVoice.Setup.2.1.0-beta.6.exe; fi
+          shopt -s nullglob
+          for f in preview/*.ipa preview/*.exe preview/*.AppImage preview/*.dmg; do
+            test -s "$f"
+            if [[ "$f" == *.ipa ]]; then unzip -tq "$f"; fi
+            upload "$f"
+          done
