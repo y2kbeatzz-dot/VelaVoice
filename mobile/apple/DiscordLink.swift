@@ -19,17 +19,10 @@ private final class VelaNoRedirect: NSObject, URLSessionTaskDelegate {
  @Published private(set) var media: Media?
  @Published private(set) var busy=false
  @Published private(set) var detail=""
- private static let timing = #"^\d+(?::\d{2}){1,2}/\d+(?::\d{2}){1,2} · "#
- private var mediaID=""
- private var firstSeen: TimeInterval=0
+ private static let timing = #"^\d+(?::\d{2}){1,2}(?:/\d+(?::\d{2}){1,2}| elapsed| left) · "#
  @Published private(set) var mediaStatus=""
- func displayMedia()->Media? {
-  guard let media else{return nil}
-  if media.text.range(of:Self.timing,options:.regularExpression) != nil{return media}
-  let secs=Int(max(0,ProcessInfo.processInfo.systemUptime-firstSeen))
-  return Media(label:media.label,text:"Seen \(secs/60):\(String(format:"%02d",secs%60)) · "+media.text)
- }
- private func resetMedia(){media=nil;mediaID="";firstSeen=0;mediaStatus=""}
+ func displayMedia()->Media? {media}
+ private func resetMedia(){media=nil;mediaStatus=""}
  private var device: String?
  private var fetching=false
  private var generation=0
@@ -115,10 +108,8 @@ private final class VelaNoRedirect: NSObject, URLSessionTaskDelegate {
    if code==401{clear();detail="Discord link expired.";return}
    let allowed=["Watching","Listening to"]
    if code==200,let value=result.media,allowed.contains(value.label),!value.text.isEmpty {
-    let id=value.label+"\n"+value.text.replacingOccurrences(of:Self.timing,with:"",options:.regularExpression)
-    if id != mediaID {mediaID=id;firstSeen=ProcessInfo.processInfo.systemUptime}
     media=value
-    mediaStatus=value.text.range(of:Self.timing,options:.regularExpression) != nil ? "Discord supplied playback time." : "Discord didn’t provide timing. Seen shows time since detection."
+    mediaStatus=value.text.range(of:Self.timing,options:.regularExpression) != nil ? "Discord supplied playback time." : "Discord sent a title but no playback timing."
    }else{resetMedia();mediaStatus=code==200 ? "Waiting for Discord Listening or Watching activity." : "Discord media is temporarily unavailable."}
   }catch{if snapshot==generation{resetMedia();mediaStatus="Discord media is temporarily unavailable."}}
  }
