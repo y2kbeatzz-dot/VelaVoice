@@ -19,6 +19,7 @@ function createPresence(token,guildId,{Socket=globalThis.WebSocket,now=Date.now}
   if(row&&row.until>now())row.media=p.status==='offline'?null:mediaOf(p.activities);
  }
  function connect(){
+  retry=null;
   if(closed||failed||ws)return;
   const thisWs=ws=new Socket('wss://gateway.discord.gg/?v=10&encoding=json');
   seq=null;acked=true;ready=false;
