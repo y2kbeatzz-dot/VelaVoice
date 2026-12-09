@@ -1,0 +1,68 @@
+name: Build and publish VelaVoice Quest wide panel
+on:
+  push:
+    branches: [release/quest-wide-panel]
+permissions:
+  contents: read
+jobs:
+  quest:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: gradle -p mobile/android assembleQuestDebug assemblePhoneDebug
+      - name: Check both manifests and keep the Quest APK
+        run: |
+          set -euo pipefail
+          quest=mobile/android/app/build/outputs/apk/quest/debug/app-quest-debug.apk
+          phone=mobile/android/app/build/outputs/apk/phone/debug/app-phone-debug.apk
+          aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          "$aapt" dump xmltree "$quest" AndroidManifest.xml > quest-manifest.txt
+          "$aapt" dump xmltree "$phone" AndroidManifest.xml > phone-manifest.txt
+          grep 'android:resizeableActivity' quest-manifest.txt
+          grep 'android:defaultWidth' quest-manifest.txt
+          grep 'android:defaultHeight' quest-manifest.txt
+          grep 'android:minWidth' quest-manifest.txt
+          if grep -q 'android:defaultWidth' phone-manifest.txt; then exit 1; fi
+          "$aapt" dump badging "$quest" > quest-badging.txt
+          grep -F "versionName='2.1.0-beta.3'" quest-badging.txt
+          cp "$quest" VelaVoice-Quest-2.1.0-beta.3.apk
+          unzip -tq VelaVoice-Quest-2.1.0-beta.3.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VelaVoice-Quest-2.1.0-beta.3
+          path: VelaVoice-Quest-2.1.0-beta.3.apk
+          if-no-files-found: error
+  publish:
+    needs: quest
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: VelaVoice-Quest-2.1.0-beta.3
+      - name: Publish the Quest-only Beta 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v2.1.0-beta.3
+          asset=VelaVoice-Quest-2.1.0-beta.3.apk
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+            if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets | jq -e --arg name "$asset" 'any(.assets[]; .name == $name)' >/dev/null; then
+              gh release upload "$tag" "$asset" --repo "$GITHUB_REPOSITORY"
+            fi
+          else
+            gh release create "$tag" "$asset" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --prerelease --title "VelaVoice 2.1.0 Beta 3 · Quest Wide Panel" --notes "Quest-only preview: a larger default panel, system resizing, and a responsive layout with large buttons. Retains Chatbox Studio. Android phone and desktop users can keep Beta 2. Real headset testing is pending. Debug-signed APK."
+          fi
