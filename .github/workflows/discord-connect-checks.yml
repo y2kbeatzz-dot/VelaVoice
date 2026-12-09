@@ -1,0 +1,42 @@
+name: Verify Discord linking and wide Quest
+on:
+  push:
+    branches: [feature/discord-connect]
+concurrency:
+  group: discord-connect-verification
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  relay:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test discord-relay/server.test.cjs desktop/chatbox-studio.test.cjs desktop/quick-board.test.cjs
+  quest:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: gradle -p mobile/android assembleQuestDebug assemblePhoneDebug
+      - run: |
+          set -euo pipefail
+          aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          "$aapt" dump xmltree mobile/android/app/build/outputs/apk/quest/debug/app-quest-debug.apk AndroidManifest.xml > quest.txt
+          grep 'android:resizeableActivity' quest.txt
+          grep 'android:defaultWidth' quest.txt
+          grep 'android:defaultHeight' quest.txt
+          "$aapt" dump xmltree mobile/android/app/build/outputs/apk/phone/debug/app-phone-debug.apk AndroidManifest.xml > phone.txt
+          if grep -q 'android:defaultWidth' phone.txt; then exit 1; fi
