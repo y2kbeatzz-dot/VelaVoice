@@ -43,7 +43,24 @@ public class MainActivity extends Activity{
  int statusSpeed(){int speed=prefs.getInt("vela.studio.speed",20);for(int v:statusSpeeds)if(speed==v)return speed;return 20;}
  String studioPayload(QuickTile t,String reply){
   String time=showQuestClock?android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date()):"";
-  return ChatboxStudio.format(t.payload(),time,ChatboxStudio.current(statusEntries(),statusSpeed(),android.os.SystemClock.elapsedRealtime()-studioOrigin),reply);
+  return ChatboxStudio.format(t.payload(),time,ChatboxStudio.current(statusEntries(),statusSpeed(),android.os.SystemClock.elapsedRealtime()-studioOrigin),DiscordMediaFeed.INSTANCE.media,reply);
+ }
+ void openDiscordMedia(){
+  ScrollView scroll=new ScrollView(this);LinearLayout form=new LinearLayout(this);form.setOrientation(1);form.setPadding(dp(16),dp(12),dp(16),dp(12));scroll.addView(form);
+  form.addView(quickText("Optional: share only your Listening or Watching activity in VRChat. Use a bot in a server you share with it, with Presence Intent enabled. Never use a personal Discord token. These settings last only until the app process exits.",false));
+  EditText token=new EditText(this),user=new EditText(this),guild=new EditText(this);
+  token.setInputType(129);token.setHint("Discord bot token");user.setHint("Your Discord user ID");guild.setHint("Discord server ID");
+  for(EditText field:new EditText[]{token,user,guild}){field.setSingleLine(true);styleInput(field);form.addView(field);}
+  TextView result=quickText("",false);form.addView(result);
+  android.app.AlertDialog dlg=new android.app.AlertDialog.Builder(this).setTitle("Discord media setup").setView(scroll)
+   .setNegativeButton("Cancel",null).setNeutralButton("Disconnect",(dialog,which)->{DiscordMediaFeed.forget();quickStatus.setText("Discord media disconnected.");}).setPositiveButton("Enable",null).create();
+  dlg.setOnShowListener(dialog->dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+   if(!DiscordMediaFeed.configure(token.getText().toString().trim(),user.getText().toString().trim(),guild.getText().toString().trim())){
+    result.setText("Enter a bot token, your numeric user ID, and the numeric server ID.");return;
+   }
+   if(activeMood!=null)DiscordMediaFeed.INSTANCE.start();
+   quickStatus.setText("Discord media enabled for this session. Start chatbox sharing to use it.");dlg.dismiss();
+  }));dlg.show();
  }
  void openStudio(){
   ScrollView scroll=new ScrollView(this);LinearLayout form=new LinearLayout(this);form.setOrientation(1);form.setPadding(dp(16),dp(12),dp(16),dp(12));scroll.addView(form);
@@ -95,6 +112,7 @@ public class MainActivity extends Activity{
   card.addView(quickText("Quick Board",true));
   showQuestClock=prefs.getBoolean("vela.questClock",true);
   Button studio=new Button(this);studio.setText("Chatbox Studio");style(studio,false);studio.setOnClickListener(v->openStudio());card.addView(studio);
+  Button media=new Button(this);media.setText("Discord media setup");style(media,false);media.setOnClickListener(v->openDiscordMedia());card.addView(media);
   quickEdit=new Button(this);style(quickEdit,false);quickEdit.setMinHeight(dp(44));quickEdit.setOnClickListener(v->{quickEditing=!quickEditing;renderQuick();});card.addView(quickEdit);
   Button startStudio=new Button(this);startStudio.setText("Start custom status");style(startStudio,false);startStudio.setOnClickListener(v->{if(showQuestClock||statusEntries().length>0)startMood(studioTile);else quickStatus.setText("Add a custom status or turn on My time first.");});card.addView(startStudio);
   quickRows=new LinearLayout(this);quickRows.setOrientation(1);card.addView(quickRows);
@@ -160,10 +178,11 @@ public class MainActivity extends Activity{
     startForegroundService(i);quickStatus.setText("Starting Quest background status…");
     handler.postDelayed(()->syncQuestMood(true),650);
    }catch(Exception e){stopMood("Could not start Quest status: "+e.getMessage());}
-  }else{sendInternal(studioPayload(t,""),quickStatus,true,true);handler.postDelayed(moodTimer,3000);}
+  }else{DiscordMediaFeed.INSTANCE.start();sendInternal(studioPayload(t,""),quickStatus,true,true);handler.postDelayed(moodTimer,3000);}
  }
  void stopMood(String msg){
   handler.removeCallbacks(moodTimer);activeMood=null;activeMoodTarget=null;quickReply="";quickReplyUntil=0;
+  DiscordMediaFeed.INSTANCE.stop();
   if(BuildConfig.QUEST_EDITION)stopService(new android.content.Intent(this,MoodStatusService.class));
   if(quickStatus!=null)quickStatus.setText(msg);renderQuick();
  }
