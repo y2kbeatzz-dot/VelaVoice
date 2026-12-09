@@ -13,3 +13,12 @@ ipcMain.handle('discover', async()=> {
  });
  try{await new Promise(resolve=>setTimeout(resolve,4500));return [...found.values()];}finally{browser.stop();bonjour.destroy();}
 });
+
+const {createFeed}=require('./discord-media.cjs');
+let feed;
+ipcMain.handle('media',()=>{
+  if(!feed)feed=createFeed({token:process.env.VELA_DISCORD_BOT_TOKEN,userId:process.env.VELA_DISCORD_USER_ID,guildId:process.env.VELA_DISCORD_SERVER_ID});
+  feed.start();return feed.get();
+});
+ipcMain.handle('stop-media',()=>{feed?.close();feed=undefined});
+app.on('before-quit',()=>feed?.close());
