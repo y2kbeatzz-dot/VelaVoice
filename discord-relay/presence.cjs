@@ -10,7 +10,7 @@ function mediaOf(activities){
 }
 function createPresence(token,guildId,{Socket=globalThis.WebSocket,now=Date.now}={}){
  const watched=new Map();
- let ws,beat,retry,seq,acked,ready=false,closed=false,failed=false;
+ let ws,beat,retry,seq,acked,ready=false,closed=false,failed=false,nextAttempt=0;
  const sweep=()=>{for(const [id,entry] of watched)if(entry.until<=now())watched.delete(id)};
  const send=(op,d)=>{if(ws?.readyState===1)ws.send(JSON.stringify({op,d}));};
  const request=ids=>{for(let i=0;i<ids.length;i+=100)send(8,{guild_id:guildId,user_ids:ids.slice(i,i+100),presences:true});};
@@ -20,7 +20,7 @@ function createPresence(token,guildId,{Socket=globalThis.WebSocket,now=Date.now}
  }
  function connect(){
   retry=null;
-  if(closed||failed||ws)return;
+  if(closed||failed||ws||now()<nextAttempt)return;
   const thisWs=ws=new Socket('wss://gateway.discord.gg/?v=10&encoding=json');
   seq=null;acked=true;ready=false;
   thisWs.addEventListener('message',event=>{
@@ -34,17 +34,20 @@ function createPresence(token,guildId,{Socket=globalThis.WebSocket,now=Date.now}
    else if(p.op===1)send(1,seq);
    else if(p.op===7||p.op===9)thisWs.close();
    else if(p.t==='GUILD_CREATE'&&p.d?.id===guildId){
-    ready=true;sweep();for(const p of p.d.presences||[])update(p);request([...watched.keys()]);
+    ready=true;console.info('[Vela Link] Discord presence ready');sweep();for(const entry of p.d.presences||[])update(entry);request([...watched.keys()]);
    }else if(p.t==='GUILD_DELETE'&&p.d?.id===guildId){
     ready=false;for(const e of watched.values())e.media=null;
    }else if(p.t==='PRESENCE_UPDATE'&&p.d?.guild_id===guildId)update(p.d);
-   else if(p.t==='GUILD_MEMBERS_CHUNK'&&p.d?.guild_id===guildId)for(const p of p.d.presences||[])update(p);
+   else if(p.t==='GUILD_MEMBERS_CHUNK'&&p.d?.guild_id===guildId)for(const entry of p.d.presences||[])update(entry);
   });
   thisWs.addEventListener('close',event=>{
    if(ws!==thisWs)return;
    ws=null;ready=false;clearInterval(beat);for(const row of watched.values())row.media=null;
-   failed=[4004,4010,4011,4012,4013,4014].includes(event.code);
-   if(!closed&&!failed&&watched.size)retry=setTimeout(connect,10000);
+   if(!closed)console.warn('[Vela Link] Discord presence disconnected:',event.code);
+   // Retry slowly while sharing is active if Presence Intent was disabled.
+   if(event.code===4014)nextAttempt=now()+90000;
+   failed=[4004,4010,4011,4012,4013].includes(event.code);
+   if(!closed&&!failed&&event.code!==4014&&watched.size)retry=setTimeout(connect,10000);
   });
  }
  return {
