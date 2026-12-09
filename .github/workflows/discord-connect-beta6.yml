@@ -1,0 +1,190 @@
+name: Build public VelaVoice Discord Connect preview
+on:
+  push:
+    branches: [release/discord-connect-beta6]
+permissions:
+  contents: read
+env:
+  SOURCE_REF: '525a4759265205ffad908958d7e920bfa67334e5'
+  VELA_RELAY_ORIGIN: 'https://vela-link.crystal999bots.workers.dev'
+jobs:
+  validate:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: y2kbeatzz-dot/VelaVoice
+          ref: '525a4759265205ffad908958d7e920bfa67334e5'
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test discord-relay/server.test.cjs desktop/chatbox-studio.test.cjs desktop/quick-board.test.cjs
+      - name: Verify live Discord authorization entry point
+        run: |
+          python - <<'PY'
+          import json,os,urllib.request,urllib.parse
+          origin=os.environ["VELA_RELAY_ORIGIN"]
+          request=urllib.request.Request(origin+"/v1/link/start",method="POST")
+          with urllib.request.urlopen(request,timeout=12) as response:
+             assert response.status==201
+             data=json.load(response)
+          url=urllib.parse.urlparse(data["authorization"])
+          query=urllib.parse.parse_qs(url.query)
+          assert url.scheme=="https" and url.hostname=="discord.com" and url.path=="/oauth2/authorize"
+          assert query["redirect_uri"]==[origin+"/discord/callback"] and query["scope"]==["identify"]
+          print("Discord authorization link matches the configured Worker.")
+          PY
+  android:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: y2kbeatzz-dot/VelaVoice
+          ref: '525a4759265205ffad908958d7e920bfa67334e5'
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: |
+          sed -i -E "s/versionCode [0-9]+; versionName '2\.1\.0-beta\.[0-9]+'/versionCode 11; versionName '2.1.0-beta.6'/" mobile/android/app/build.gradle
+          gradle -p mobile/android "-PdiscordRelayOrigin=$VELA_RELAY_ORIGIN" assembleQuestDebug assemblePhoneDebug
+          cp mobile/android/app/build/outputs/apk/quest/debug/app-quest-debug.apk VelaVoice-Quest-2.1.0-beta.6.apk
+          cp mobile/android/app/build/outputs/apk/phone/debug/app-phone-debug.apk VelaVoice-Android-2.1.0-beta.6.apk
+          unzip -tq VelaVoice-Quest-2.1.0-beta.6.apk
+          unzip -tq VelaVoice-Android-2.1.0-beta.6.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vela-link-android-beta6
+          path: VelaVoice-*.apk
+          if-no-files-found: error
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: y2kbeatzz-dot/VelaVoice
+          ref: '525a4759265205ffad908958d7e920bfa67334e5'
+          persist-credentials: false
+      - run: |
+          mkdir -p Payload/VelaVoice.app
+          sdk=$(xcrun --sdk iphoneos --show-sdk-path)
+          xcrun --sdk iphoneos swiftc -swift-version 5 -parse-as-library -target arm64-apple-ios17.0 -sdk "$sdk" mobile/apple/VelaVoice.swift mobile/apple/DiscordLink.swift -o Payload/VelaVoice.app/VelaVoice
+          cp mobile/apple/Info.plist Payload/VelaVoice.app/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :VelaDiscordRelayOrigin string $VELA_RELAY_ORIGIN" Payload/VelaVoice.app/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 11" Payload/VelaVoice.app/Info.plist
+          node desktop/generate-icons.cjs ios Payload/VelaVoice.app
+          chmod +x Payload/VelaVoice.app/VelaVoice
+          plutil -lint Payload/VelaVoice.app/Info.plist
+          zip -qr VelaVoice-iPhone-2.1.0-beta.6-unsigned.ipa Payload
+          unzip -tq VelaVoice-iPhone-2.1.0-beta.6-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vela-link-ios-beta6
+          path: VelaVoice-iPhone-2.1.0-beta.6-unsigned.ipa
+          if-no-files-found: error
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: y2kbeatzz-dot/VelaVoice
+          ref: '525a4759265205ffad908958d7e920bfa67334e5'
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node -e 'require("node:fs").writeFileSync("discord-relay-config.json",JSON.stringify({origin:process.env.VELA_RELAY_ORIGIN}))'
+          npm pkg set version=2.1.0-beta.6
+          npm install
+          npm run dist -- --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vela-link-desktop-${{ matrix.os }}
+          path: |
+            desktop/out/*.dmg
+            desktop/out/*.exe
+            desktop/out/*.AppImage
+          if-no-files-found: error
+  preview:
+    needs: [android, validate]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: vela-link-android-beta6
+          path: preview
+      - run: |
+          set -euo pipefail
+          tag=v2.1.0-beta.6
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "VelaVoice Discord Connect · Beta 6" --notes "Vela Link is preconfigured, and media sharing starts off. Discord linking currently requires membership in the Discord server where Vela Link is installed. In VelaVoice, choose Connect Discord, authorize on Discord, then turn on media sharing. No Mac helper or Terminal is needed. The wide Quest layout and standalone auto-connect are included. Only Listening and Watching activity is shared. Physical device and live Discord playback tests remain pending."
+          fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          cd preview
+          for asset in *.apk; do
+           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets | jq -e --arg n "$asset" 'any(.assets[]; .name == $n)' >/dev/null; then gh release upload "$tag" "$asset" --repo "$GITHUB_REPOSITORY"; fi
+          done
+  add-ios:
+    needs: [ios, preview]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: vela-link-ios-beta6
+      - run: |
+          tag=v2.1.0-beta.6
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          asset=VelaVoice-iPhone-2.1.0-beta.6-unsigned.ipa
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets | jq -e --arg n "$asset" 'any(.assets[]; .name == $n)' >/dev/null; then gh release upload "$tag" "$asset" --repo "$GITHUB_REPOSITORY"; fi
+  add-desktop:
+    needs: [desktop, preview]
+    if: always() && needs.preview.result == 'success'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: vela-link-desktop-*
+          merge-multiple: true
+          path: binaries
+      - run: |
+          set -euo pipefail
+          tag=v2.1.0-beta.6
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          cd binaries
+          if [ -f 'VelaVoice Setup 2.1.0-beta.6.exe' ]; then mv 'VelaVoice Setup 2.1.0-beta.6.exe' VelaVoice.Setup.2.1.0-beta.6.exe; fi
+          shopt -s nullglob
+          for asset in *.dmg *.exe *.AppImage; do
+           test -s "$asset"
+           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets | jq -e --arg n "$asset" 'any(.assets[]; .name == $n)' >/dev/null; then gh release upload "$tag" "$asset" --repo "$GITHUB_REPOSITORY"; fi
+          done
