@@ -4,20 +4,7 @@ const path=require('node:path');
 const validKey=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{43}$/.test(value);
 function managedDiscord({origin,app,safeStorage,shell,fetcher=fetch}){
  let url=null;try{const parsed=new URL(origin);if(parsed.protocol==='https:'&&!parsed.username&&!parsed.password&&parsed.pathname==='/'&&!parsed.search&&!parsed.hash)url=parsed;}catch{}
- let session=null,loaded=false,pollKey=null,seenKey='',seenAt=0,lastMediaPoll=null;
- const timed=/^\d+(?::\d{2}){1,2}\/\d+(?::\d{2}){1,2} · /;
- function clearMedia(){seenKey='';seenAt=0;lastMediaPoll=null;}
- function display(value){
-  const now=performance.now();
-  if(!value){clearMedia();return null;}
-  const key=value.label+'\n'+value.text.replace(timed,'');
-  if(key!==seenKey||lastMediaPoll===null||now-lastMediaPoll>15000){seenKey=key;seenAt=now;}
-  lastMediaPoll=now;
-  if(timed.test(value.text))return value;
-  const secs=Math.floor((now-seenAt)/1000);
-  const elapsed=Math.floor(secs/60)+':'+String(secs%60).padStart(2,'0');
-  return {...value,text:'Seen '+elapsed+' · '+value.text};
- }
+ let session=null,loaded=false,pollKey=null;
  const useStorage=()=>safeStorage?.isEncryptionAvailable()&&safeStorage.getSelectedStorageBackend?.()!=='basic_text';
  const file=()=>path.join(app.getPath('userData'),'discord-link.bin');
  function load(){
@@ -59,7 +46,7 @@ function managedDiscord({origin,app,safeStorage,shell,fetcher=fetch}){
   const [s,data]=await req('/v1/media','GET',session);
   if(s===401)clear();
   const value=s===200&&data.media&&['Listening to','Watching'].includes(data.media.label)&&typeof data.media.text==='string'?data.media:null;
-  return {...state(),media:display(value)};
+  return {...state(),media:value};
  }
  async function unlink(){
   load();pollKey=null;
