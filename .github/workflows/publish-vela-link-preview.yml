@@ -1,0 +1,231 @@
+name: Build and release the private Mac relay test builds
+on:
+  push:
+    branches: [release/vela-link-mac-preview]
+concurrency:
+  group: vela-link-mac-preview-release
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  relay:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test discord-relay/server.test.cjs discord-relay/local-mac.test.cjs desktop/chatbox-studio.test.cjs desktop/quick-board.test.cjs
+  quest:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build Android and Quest
+        env:
+          VELA_RELAY_ORIGIN: ${{ vars.VELA_DISCORD_RELAY_ORIGIN }}
+        run: gradle -p mobile/android "-PdiscordRelayOrigin=$VELA_RELAY_ORIGIN" assembleQuestDebug assemblePhoneDebug
+      - run: |
+          set -euo pipefail
+          aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          "$aapt" dump xmltree mobile/android/app/build/outputs/apk/quest/debug/app-quest-debug.apk AndroidManifest.xml > quest.txt
+          grep 'android:resizeableActivity' quest.txt
+          grep 'android:defaultWidth' quest.txt
+          grep 'android:defaultHeight' quest.txt
+          "$aapt" dump xmltree mobile/android/app/build/outputs/apk/phone/debug/app-phone-debug.apk AndroidManifest.xml > phone.txt
+          if grep -q 'android:defaultWidth' phone.txt; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VelaVoice-MacRelay-Quest-development
+          path: mobile/android/app/build/outputs/apk/quest/debug/app-quest-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VelaVoice-MacRelay-Android-development
+          path: mobile/android/app/build/outputs/apk/phone/debug/app-phone-debug.apk
+          if-no-files-found: error
+
+  desktop:
+    needs: relay
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Set the relay address
+        env:
+          VELA_RELAY_ORIGIN: ${{ vars.VELA_DISCORD_RELAY_ORIGIN }}
+        run: node -e 'require("node:fs").writeFileSync("discord-relay-config.json",JSON.stringify({origin:process.env.VELA_RELAY_ORIGIN||""}))'
+      - run: npm pkg set version=2.1.0-beta.5
+      - run: npm install
+      - run: npm run dist -- --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VelaVoice-MacRelay-${{ matrix.os }}-development
+          path: |
+            desktop/out/*.exe
+            desktop/out/*.dmg
+            desktop/out/*.AppImage
+          if-no-files-found: error
+  iphone:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and package unsigned iPhone candidate
+        env:
+          VELA_RELAY_ORIGIN: ${{ vars.VELA_DISCORD_RELAY_ORIGIN }}
+        run: |
+          set -euo pipefail
+          swiftc -typecheck discord-relay/store-token.swift
+          mkdir -p Payload/VelaVoice.app
+          sdk=$(xcrun --sdk iphoneos --show-sdk-path)
+          xcrun --sdk iphoneos swiftc -swift-version 5 -parse-as-library -target arm64-apple-ios17.0 -sdk "$sdk" mobile/apple/VelaVoice.swift mobile/apple/DiscordLink.swift -o Payload/VelaVoice.app/VelaVoice
+          cp mobile/apple/Info.plist Payload/VelaVoice.app/Info.plist
+          if [[ -n "$VELA_RELAY_ORIGIN" ]]; then /usr/libexec/PlistBuddy -c "Add :VelaDiscordRelayOrigin string $VELA_RELAY_ORIGIN" Payload/VelaVoice.app/Info.plist; fi
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 10" Payload/VelaVoice.app/Info.plist
+          node desktop/generate-icons.cjs ios Payload/VelaVoice.app
+          chmod +x Payload/VelaVoice.app/VelaVoice
+          plutil -lint Payload/VelaVoice.app/Info.plist
+          zip -qr VelaVoice-iPhone-Discord-development-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VelaVoice-MacRelay-iPhone-development
+          path: VelaVoice-iPhone-Discord-development-unsigned.ipa
+          if-no-files-found: error
+
+  mac-helper:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check setup script
+        run: bash -n discord-relay/setup-mac.sh
+      - name: Package the native Mac helper
+        run: |
+          mkdir -p Vela-Link-Mac
+          cp discord-relay/{local-mac.cjs,presence.cjs,setup-mac.sh,store-token.swift} Vela-Link-Mac/
+          chmod +x Vela-Link-Mac/setup-mac.sh
+          zip -qr Vela-Link-Mac.zip Vela-Link-Mac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vela-Link-Mac-helper
+          path: Vela-Link-Mac.zip
+          if-no-files-found: error
+
+  publish-mobile:
+    needs: [quest, relay, mac-helper]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: VelaVoice-MacRelay-Quest-development
+          path: quest
+      - uses: actions/download-artifact@v4
+        with:
+          name: VelaVoice-MacRelay-Android-development
+          path: android
+      - uses: actions/download-artifact@v4
+        with:
+          name: Vela-Link-Mac-helper
+          path: mac
+      - name: Attach verified Quest and Android builds and the Mac helper
+        run: |
+          set -euo pipefail
+          tag=v2.1.0-beta.5
+          mkdir -p preview
+          cp quest/app-quest-debug.apk preview/VelaVoice-Quest-2.1.0-beta.5.apk
+          cp android/app-phone-debug.apk preview/VelaVoice-Android-2.1.0-beta.5.apk
+          cp mac/Vela-Link-Mac.zip preview/Vela-Link-Mac-2.1.0-beta.5.zip
+          for artifact in preview/*; do unzip -tq "$artifact"; done
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "VelaVoice 2.1.0 Beta 5 · Vela Link on Mac" --notes "Test build: Vela Link runs on an awake Mac and pairs over private Wi-Fi with a one-time code. One-time bot credentials are entered only on the Mac and saved in Keychain. No hosted service is used. It reads only the configured Discord server owner's Listening or Watching activity. Quest retains the wide panel and automatic local VRChat target. GitHub build and local TLS tests passed; a real bot and headset test is still required."
+          fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isPrerelease,isDraft | jq -e '.isPrerelease and (.isDraft|not)'
+          for asset in preview/*; do
+            name="${asset##*/}"
+            if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets | jq -e --arg name "$name" 'any(.assets[]; .name == $name)' >/dev/null; then
+              gh release upload "$tag" "$asset" --repo "$GITHUB_REPOSITORY"
+            fi
+          done
+  publish-iphone:
+    needs: [iphone, publish-mobile]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: VelaVoice-MacRelay-iPhone-development
+      - run: |
+          set -euo pipefail
+          tag=v2.1.0-beta.5
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          asset=VelaVoice-iPhone-2.1.0-beta.5-unsigned.ipa
+          mv VelaVoice-iPhone-Discord-development-unsigned.ipa "$asset"
+          unzip -tq "$asset"
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets | jq -e --arg name "$asset" 'any(.assets[]; .name == $name)' >/dev/null; then
+            gh release upload "$tag" "$asset" --repo "$GITHUB_REPOSITORY"
+          fi
+  publish-desktop:
+    needs: [desktop, publish-mobile]
+    if: always() && needs.publish-mobile.result == 'success'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: VelaVoice-MacRelay-*-latest-development
+          merge-multiple: true
+          path: binaries
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: VelaVoice-MacRelay-*-22.04-development
+          merge-multiple: true
+          path: binaries
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: VelaVoice-MacRelay-macos-15-development
+          merge-multiple: true
+          path: binaries
+      - run: |
+          set -euo pipefail
+          tag=v2.1.0-beta.5
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          cd binaries
+          if [ -f 'VelaVoice Setup 2.1.0-beta.5.exe' ]; then mv 'VelaVoice Setup 2.1.0-beta.5.exe' VelaVoice.Setup.2.1.0-beta.5.exe; fi
+          shopt -s nullglob
+          for asset in *.dmg *.exe *.AppImage; do
+            test -s "$asset"
+            if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets | jq -e --arg name "$asset" 'any(.assets[]; .name == $name)' >/dev/null; then
+              gh release upload "$tag" "$asset" --repo "$GITHUB_REPOSITORY"
+            fi
+          done
