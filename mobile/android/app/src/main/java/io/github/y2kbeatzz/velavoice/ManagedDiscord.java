@@ -28,6 +28,30 @@ final class ManagedDiscord {
  private int shareGeneration,linkGeneration;
  private String device;
  volatile DiscordMediaFeed.Media media;
+ private static final java.util.regex.Pattern TIMED=java.util.regex.Pattern.compile("^\\d+(?::\\d{2}){1,2}/\\d+(?::\\d{2}){1,2} · .+");
+ private String mediaIdentity="";
+ private long firstSeen;
+ private String mediaNote="Waiting for Discord media.";
+ String mediaStatus(){
+  if(!sharing)return "Media sharing is off.";
+  if(!started)return "Start your VRChat chatbox status to fetch media.";
+  return mediaNote;
+ }
+ private void forgetMedia(){media=null;mediaIdentity="";firstSeen=0;mediaNote="Waiting for Discord media.";}
+ private void seeMedia(String label,String title){
+  long now=android.os.SystemClock.elapsedRealtime();
+  String name=label+"\n"+title.replaceFirst("^\\d+(?::\\d{2}){1,2}/\\d+(?::\\d{2}){1,2} · ","");
+  if(!name.equals(mediaIdentity)){mediaIdentity=name;firstSeen=now;}
+  media=new DiscordMediaFeed.Media(label+": ",ChatboxStudio.clip(title,180));
+  mediaNote=TIMED.matcher(title).matches()?"Playing media found. Discord supplied playback time.":"Media found. Discord didn’t supply playback time; Seen is time detected by VelaVoice.";
+ }
+ DiscordMediaFeed.Media mediaForChatbox(){
+  DiscordMediaFeed.Media item=media;
+  if(item==null||TIMED.matcher(item.title).matches())return item;
+  long secs=Math.max(0,(android.os.SystemClock.elapsedRealtime()-firstSeen)/1000);
+  String elapsed=String.format(java.util.Locale.ROOT,"%d:%02d",secs/60,secs%60);
+  return new DiscordMediaFeed.Media(item.label,"Seen "+elapsed+" · "+item.title);
+ }
  interface LinkView { void open(String url); void result(String status); }
  private final Runnable refresh=()->fetchMedia();
  void init(Context context){
@@ -125,7 +149,7 @@ final class ManagedDiscord {
  private void clear(){device=null;sharing=false;prefs.edit().clear().apply();restart();}
  void start(){started=true;restart();}
  void stop(){started=false;restart();}
- private void restart(){shareGeneration++;events.removeCallbacks(refresh);media=null;if(started&&sharing&&device!=null)events.post(refresh);}
+ private void restart(){shareGeneration++;events.removeCallbacks(refresh);forgetMedia();if(started&&sharing&&device!=null)events.post(refresh);}
  private void fetchMedia(){
   if(!started||!sharing||device==null)return;
   int gen=shareGeneration;
@@ -134,7 +158,8 @@ final class ManagedDiscord {
    if(status==401){clear();return;}
    JSONObject picked=data==null?null:data.optJSONObject("media");
    String label=picked==null?"":picked.optString("label"),text=picked==null?"":ChatboxStudio.clean(picked.optString("text"));
-   media=status==200&&!text.isEmpty()&&(label.equals("Watching")||label.equals("Listening to"))?new DiscordMediaFeed.Media(label+": ",ChatboxStudio.clip(text,180)):null;
+   if(status==200&&!text.isEmpty()&&(label.equals("Watching")||label.equals("Listening to")))seeMedia(label,text);
+   else{forgetMedia();mediaNote=status==200?"No Listening or Watching activity received from Discord yet.":"The Discord relay hasn’t answered yet. VelaVoice will retry.";}
    events.postDelayed(refresh,4000);
   });
  }
