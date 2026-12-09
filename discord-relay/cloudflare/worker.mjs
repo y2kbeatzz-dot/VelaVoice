@@ -48,8 +48,11 @@ export class VelaLink extends DurableObject {
  async fetch(req){
   try{
    const {DISCORD_GUILD_ID:guild,DISCORD_CLIENT_ID:client,DISCORD_CLIENT_SECRET:secret,DISCORD_BOT_TOKEN:bot,PUBLIC_ORIGIN:origin}=this.env;
-   if(!ID.test(guild||'')||!ID.test(client||'')||!secret||!bot||!origin)return respond(503,{error:'not_configured'});
-   const base=new URL(origin),url=new URL(req.url),route=url.pathname;
+   if(!ID.test(guild||'')||!ID.test(client||'')||!secret||!bot)return respond(503,{error:'not_configured'});
+   const url=new URL(req.url),route=url.pathname;
+   const managed=/^[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/.test(url.hostname)&&url.protocol==='https:'&&!url.port;
+   if(!origin&&!managed)return respond(503,{error:'not_configured'});
+   const base=new URL(origin||url.origin);
    if(base.protocol!=='https:'||base.username||base.password||base.origin!==url.origin)return respond(403,{error:'invalid_origin'});
    const callback=new URL('/discord/callback',base).href,method=req.method,now=Date.now();
    this.expire();
