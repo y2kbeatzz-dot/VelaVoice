@@ -8,3 +8,5 @@ android { namespace 'io.github.y2kbeatzz.velavoice'; compileSdk 35
   quest { dimension 'edition'; applicationIdSuffix '.quest'; manifestPlaceholders = [appLabel: 'VelaVoice Quest']; buildConfigField 'boolean', 'QUEST_EDITION', 'true' }
  }
 }
+
+dependencies { implementation 'com.squareup.okhttp3:okhttp:4.12.0' }
