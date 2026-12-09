@@ -90,7 +90,7 @@ public final class MoodStatusService extends Service {
   long now=SystemClock.elapsedRealtime(),wait=1500-(now-lastSend);
   if(wait>0){schedule(wait);return;}
   String clock=s.clock?android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date()):"";
-  String text=ChatboxStudio.format(s.text,clock,ChatboxStudio.current(s.statuses,s.speed,now-s.origin),ManagedDiscord.INSTANCE.media,replyUntil>now?reply:"");
+  String text=ChatboxStudio.format(s.text,clock,ChatboxStudio.current(s.statuses,s.speed,now-s.origin),ManagedDiscord.INSTANCE.mediaForChatbox(),replyUntil>now?reply:"");
   lastSend=now;
   network.execute(()->{
    if(active!=s)return;
