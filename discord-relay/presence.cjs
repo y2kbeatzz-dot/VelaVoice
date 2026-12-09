@@ -1,12 +1,14 @@
 'use strict';
 const clean=value=>typeof value==='string'?value.replace(/[\x00-\x1f\x7f]/g,' ').replace(/\s+/g,' ').trim().slice(0,180):'';
+const validStamp=value=>Number.isSafeInteger(value)&&value>0;
 function mediaOf(activities){
  for(const a of Array.isArray(activities)?activities:[]){
   if(!a||![2,3].includes(a.type)||/^vrchat$/i.test(clean(a.name)))continue;
   const text=clean(a.details)||clean(a.state)||clean(a.name);
   if(text){
    const start=a.timestamps?.start,end=a.timestamps?.end;
-   const timing=Number.isSafeInteger(start)&&Number.isSafeInteger(end)&&start>0&&end>start?{start,end}:null;
+   const hasStart=validStamp(start),hasEnd=validStamp(end);
+   const timing=hasStart&&hasEnd&&end<=start?{}:{...(hasStart?{start}:{}),...(hasEnd?{end}:{})};
    const state=clean(a.state),name=clean(a.name);
    // Spotify uses state for artists. For other sources, only use an explicitly labeled byline.
    const by=state!==text?(a.type===2&&/^spotify$/i.test(name)?state:state.match(/^by\s+(.+)$/i)?.[1]):'';
@@ -23,10 +25,16 @@ function timecode(ms){
 function displayMedia(media,now){
  if(!media)return null;
  const {label,text,start,end}=media;
- // Never infer duration from activity creation time or from a missing endpoint.
- if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||end-start<1000||now>=end)return {label,text};
- const progress=timecode(Math.max(0,now-start))+'/'+timecode(end-start);
- return {label,text:progress+' · '+text};
+ // Discord supports start and end independently; don't infer the missing value.
+ let progress='';
+ if(validStamp(start)&&validStamp(end)&&end>start){
+  progress=timecode(Math.max(0,Math.min(now,end)-start))+'/'+timecode(end-start);
+ }else if(validStamp(start)&&now>=start){
+  progress=timecode(now-start)+' elapsed';
+ }else if(validStamp(end)&&now<end){
+  progress=timecode(end-now)+' left';
+ }
+ return {label,text:progress?progress+' · '+text:text};
 }
 function createPresence(token,guildId,{Socket=globalThis.WebSocket,now=Date.now}={}){
  const watched=new Map();
