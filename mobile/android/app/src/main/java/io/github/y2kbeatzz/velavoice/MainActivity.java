@@ -49,7 +49,7 @@ public class MainActivity extends Activity{
  }
  void openDiscordMedia(){
   ManagedDiscord link=ManagedDiscord.INSTANCE;
-  if(!link.available()){new android.app.AlertDialog.Builder(this).setTitle("Connect Discord").setMessage("One-time Discord linking isn’t online yet. Chatbox Studio still works without it.").setPositiveButton("OK",null).show();return;}
+  if(!link.available()){pairDiscordMac();return;}
   if(link.linked()){
    new android.app.AlertDialog.Builder(this).setTitle("Discord connected").setMessage("VelaVoice only shares Listening or Watching while Chatbox sharing is running.")
     .setNegativeButton("Close",null).setNeutralButton("Unlink",(d,w)->link.unlink((status,data)->quickStatus.setText(status==200||status==401?"Discord unlinked.":"Media sharing is off. Try Unlink again when connected.")))
@@ -58,6 +58,7 @@ public class MainActivity extends Activity{
     }).show();return;
   }
   new android.app.AlertDialog.Builder(this).setTitle("Connect Discord")
+    .setNeutralButton("Pair with Mac",(d,w)->pairDiscordMac())
     .setMessage("Sign in on Discord to link your account once. After linking, media sharing stays off until you turn it on. No passwords, IDs, or tokens are typed into VelaVoice.")
     .setNegativeButton("Cancel",null).setPositiveButton("Continue",(d,w)->link.begin(new ManagedDiscord.LinkView(){
       @Override public void open(String url){
@@ -66,6 +67,20 @@ public class MainActivity extends Activity{
       }
       @Override public void result(String status){if(!isFinishing())quickStatus.setText(status);}
     })).show();
+ }
+ void pairDiscordMac(){
+  EditText input=new EditText(this);input.setInputType(129);input.setSingleLine(true);input.setHint("Paste Mac pairing code");styleInput(input);
+  android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("Pair Vela Link on Mac")
+   .setMessage("Open Vela Link on your Mac and paste the one-time code here. Both devices need the same private Wi-Fi.").setView(input)
+   .setNegativeButton("Cancel",null).setPositiveButton("Pair",null).create();
+  dialog.setOnShowListener(d->dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+   String code=input.getText().toString().trim();
+   dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+   ManagedDiscord.INSTANCE.pairLocal(code,(status,result)->{
+    if(status==200){dialog.dismiss();quickStatus.setText("Mac linked. Open Connect Discord to turn on media sharing.");}
+    else {dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setEnabled(true);input.setError("Check your Wi-Fi, the Mac relay and the current code.");}
+   });
+  }));dialog.show();
  }
  void openStudio(){
   ScrollView scroll=new ScrollView(this);LinearLayout form=new LinearLayout(this);form.setOrientation(1);form.setPadding(dp(16),dp(12),dp(16),dp(12));scroll.addView(form);
