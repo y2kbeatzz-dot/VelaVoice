@@ -7,7 +7,11 @@ function mediaOf(activities){
   if(text){
    const start=a.timestamps?.start,end=a.timestamps?.end;
    const timing=Number.isSafeInteger(start)&&Number.isSafeInteger(end)&&start>0&&end>start?{start,end}:null;
-   return {label:a.type===2?'Listening to':'Watching',text,...timing};
+   const state=clean(a.state),name=clean(a.name);
+   // Spotify uses state for artists. For other sources, only use an explicitly labeled byline.
+   const by=state!==text?(a.type===2&&/^spotify$/i.test(name)?state:state.match(/^by\s+(.+)$/i)?.[1]):'';
+   const title=by?text+' by '+Array.from(by).slice(0,80).join(''):text;
+   return {label:a.type===2?'Listening to':'Watching',text:title,...timing};
   }
  }
  return null;
