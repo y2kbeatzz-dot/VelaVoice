@@ -361,7 +361,7 @@ struct ContentView: View {
     Text("Creator & developer").font(.headline).foregroundStyle(emerald)
     Text("Your words, your way. VelaVoice is an independent accessibility companion for VRChat.").font(.body)
     Link(destination:URL(string:"https://github.com/y2kbeatzz-dot/VelaVoice")!) { Label("Project on GitHub",systemImage:"arrow.up.right.square").frame(maxWidth:.infinity,minHeight:44) }.buttonStyle(.borderedProminent).tint(solidEmerald)
-    Text("Version 2.1.0 Beta 7 · iOS / iPadOS").font(.footnote).foregroundStyle(.secondary)
+    Text("Version 2.1.0 Beta 8 · iOS / iPadOS").font(.footnote).foregroundStyle(.secondary)
    }.frame(maxWidth:500,alignment:.leading).padding(24) }.navigationTitle("About VelaVoice").toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done"){showCreator=false} } } }.tint(emerald) }
  }
 }
