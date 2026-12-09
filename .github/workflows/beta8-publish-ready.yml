@@ -1,0 +1,38 @@
+name: Publish ready VelaVoice Beta 8 companions
+on:
+  push:
+    branches: [release/beta8-publish-ready]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-22.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Publish only successful approved companion artifacts
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          run=48330235968
+          tag=v2.1.0-beta.8
+          test "$(gh release view "$tag" --repo "$repo" --json isPrerelease --jq .isPrerelease)" = true
+          mkdir -p dist
+          for spec in 'companion-android:16297864028' 'companion-iphone:16299160610' 'companion-ubuntu-22.04:16298116811' 'companion-windows-latest:16298103872'; do
+            IFS=: read -r name id <<<"$spec"
+            actual=$(gh api "repos/$repo/actions/runs/$run/artifacts?name=$name" --jq '.artifacts[] | select(.expired == false) | .id')
+            test "$actual" = "$id"
+            gh run download "$run" --repo "$repo" --name "$name" --dir "dist/$name"
+          done
+          find dist -type f -print0 | while IFS= read -r -d '' file; do
+            name=$(basename "$file")
+            case "$name" in
+              VelaVoice-Android-2.1.0-beta.8.apk|VelaVoice-iPhone-2.1.0-beta.8-unsigned.ipa|VelaVoice-2.1.0-beta.8.AppImage|VelaVoice.Setup.2.1.0-beta.8.exe) ;;
+              *) continue ;;
+            esac
+            if ! gh release view "$tag" --repo "$repo" --json assets --jq '.assets[].name' | grep -Fxq "$name"; then
+              gh release upload "$tag" "$file" --repo "$repo" || gh release view "$tag" --repo "$repo" --json assets --jq '.assets[].name' | grep -Fxq "$name"
+            fi
+          done
+          gh release view "$tag" --repo "$repo" --json assets --jq '.assets[].name'
