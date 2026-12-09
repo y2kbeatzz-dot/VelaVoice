@@ -1,0 +1,61 @@
+'use strict';
+const clean=value=>typeof value==='string'?value.replace(/[\x00-\x1f\x7f]/g,' ').replace(/\s+/g,' ').trim().slice(0,180):'';
+function mediaOf(activities){
+ for(const a of Array.isArray(activities)?activities:[]){
+  if(!a||![2,3].includes(a.type)||/^vrchat$/i.test(clean(a.name)))continue;
+  const text=clean(a.details)||clean(a.state)||clean(a.name);
+  if(text)return {label:a.type===2?'Listening to':'Watching',text};
+ }
+ return null;
+}
+function createPresence(token,guildId,{Socket=globalThis.WebSocket,now=Date.now}={}){
+ const watched=new Map();
+ let ws,beat,retry,seq,acked,ready=false,closed=false,failed=false;
+ const sweep=()=>{for(const [id,entry] of watched)if(entry.until<=now())watched.delete(id)};
+ const send=(op,d)=>{if(ws?.readyState===1)ws.send(JSON.stringify({op,d}));};
+ const request=ids=>{for(let i=0;i<ids.length;i+=100)send(8,{guild_id:guildId,user_ids:ids.slice(i,i+100),presences:true});};
+ function update(p){
+  const row=watched.get(p?.user?.id);
+  if(row&&row.until>now())row.media=p.status==='offline'?null:mediaOf(p.activities);
+ }
+ function connect(){
+  if(closed||failed||ws)return;
+  const thisWs=ws=new Socket('wss://gateway.discord.gg/?v=10&encoding=json');
+  seq=null;acked=true;ready=false;
+  thisWs.addEventListener('message',event=>{
+   if(thisWs!==ws||closed)return;
+   let p;try{p=JSON.parse(event.data)}catch{return}
+   if(p.s!=null)seq=p.s;
+   if(p.op===10&&Number.isFinite(p.d?.heartbeat_interval)){
+    send(2,{token,intents:257,properties:{os:process.platform,browser:'VelaVoice',device:'VelaVoice'}});
+    beat=setInterval(()=>{if(!acked){thisWs.close();return}acked=false;send(1,seq)},p.d.heartbeat_interval);
+   }else if(p.op===11)acked=true;
+   else if(p.op===1)send(1,seq);
+   else if(p.op===7||p.op===9)thisWs.close();
+   else if(p.t==='GUILD_CREATE'&&p.d?.id===guildId){
+    ready=true;sweep();for(const p of p.d.presences||[])update(p);request([...watched.keys()]);
+   }else if(p.t==='GUILD_DELETE'&&p.d?.id===guildId){
+    ready=false;for(const e of watched.values())e.media=null;
+   }else if(p.t==='PRESENCE_UPDATE'&&p.d?.guild_id===guildId)update(p.d);
+   else if(p.t==='GUILD_MEMBERS_CHUNK'&&p.d?.guild_id===guildId)for(const p of p.d.presences||[])update(p);
+  });
+  thisWs.addEventListener('close',event=>{
+   if(ws!==thisWs)return;
+   ws=null;ready=false;clearInterval(beat);for(const row of watched.values())row.media=null;
+   failed=[4004,4010,4011,4012,4013,4014].includes(event.code);
+   if(!closed&&!failed&&watched.size)retry=setTimeout(connect,10000);
+  });
+ }
+ return {
+  watch(id){
+   sweep();let e=watched.get(id);
+   if(!e){e={media:null,until:0};watched.set(id,e);if(ready)request([id]);}
+   e.until=now()+30000;
+   if(!ws&&!retry)connect();
+   return e.media;
+  },
+  forget(id){watched.delete(id);},
+  close(){closed=true;clearTimeout(retry);clearInterval(beat);watched.clear();ws?.close();}
+ };
+}
+module.exports={createPresence,mediaOf};
