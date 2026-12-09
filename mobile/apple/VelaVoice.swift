@@ -107,6 +107,12 @@ private struct MoodEditor: View {
 }
 struct ContentView: View {
  @Environment(\.scenePhase) private var scenePhase
+ @Environment(\.openURL) private var openURL
+ @StateObject private var discord=DiscordLink()
+ @AppStorage("vela.studio.statuses") private var studioStatuses=""
+ @AppStorage("vela.studio.seconds") private var studioSeconds=20
+ @AppStorage("vela.studio.clock") private var studioClock=true
+ @State private var studioOrigin=Date()
  @AppStorage("vela.quickBoard.v1") private var quickBoardData = ""
  @State private var quickEditing = false
  @State private var editingTile: MoodTile?
@@ -125,7 +131,7 @@ struct ContentView: View {
   }
  }
  private func stopMood(_ feedback: String = "Mood refresh stopped. The last message will expire.") {
-  activeMood=nil;activeMoodTarget=nil;replyText="";replyUntil = .distantPast;quickFeedback=feedback
+  discord.pause();activeMood=nil;activeMoodTarget=nil;replyText="";replyUntil = .distantPast;quickFeedback=feedback
  }
  private func saveTile(_ tile: MoodTile) {
   guard tile.valid, let data=try? JSONEncoder().encode(quickTiles.map{$0.id==tile.id ? tile : $0}) else { return }
@@ -136,25 +142,67 @@ struct ContentView: View {
   if quickEditing { editingTile=tile;return }
   if !tile.mood { send(tile.payload,quick:true);return }
   guard !host.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty, let p=UInt16(port),p>0 else { quickFeedback="Enter a VRChat IP and port first.";return }
-  activeMood=tile.id;activeMoodTarget="\(host):\(port)";replyText="";replyUntil = .distantPast
-  send(tile.payload,quick:true,isMood:true)
+  studioOrigin=Date();activeMood=tile.id;activeMoodTarget="\(host):\(port)";replyText="";replyUntil = .distantPast
+  send(composeChatbox(tile.payload,""),quick:true,isMood:true)
  }
  private func refreshMood() {
 
   guard scenePhase == .active, let id=activeMood, let tile=quickTiles.first(where:{$0.id==id}), Date().timeIntervalSince(lastManual)>=1.5 else { return }
   guard activeMoodTarget=="\(host):\(port)" else { stopMood("Connection changed. Choose a mood again.");return }
-  let payload = replyUntil>Date() ? layered(tile.payload,replyText) : tile.payload
+  let payload = composeChatbox(tile.payload,replyUntil>Date() ? replyText : "")
+  if discord.sharing { Task { await discord.refresh() } }
   send(payload,quick:true,isMood:true,report:false)
  }
- private func layered(_ mood:String,_ reply:String)->String {
-  func oneLine(_ text:String)->String { text.split(whereSeparator:{ $0.isWhitespace }).joined(separator:" ") }
-  let main=Array(oneLine(mood).unicodeScalars), sub=Array(oneLine(reply).unicodeScalars)
-  let mainBudget=min(main.count,max(96,143-sub.count))
-  func clip(_ text:[Unicode.Scalar],_ budget:Int)->String {
-   if text.count <= budget { return text.map{String($0)}.joined() }
-   return text.prefix(budget-1).map{String($0)}.joined()+"…"
+ private var customStatuses:[String] {
+  Array(studioStatuses.split(whereSeparator:\.isNewline).prefix(12)).map {String($0.prefix(120)).trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty}
+ }
+ private func composeChatbox(_ mood:String,_ reply:String)->String {
+  var rows:[(String,String,Int)]=[]
+  func add(_ label:String,_ value:String,_ minimum:Int){
+   let single=value.replacingOccurrences(of:"\0",with:"").split(whereSeparator:\.isWhitespace).joined(separator:" ")
+   if !single.isEmpty {rows.append((label,single,min(single.utf16.count,minimum)))}
   }
-  return clip(main,mainBudget)+"\n"+clip(sub,143-mainBudget)
+  add("I'm feeling: ",mood,18)
+  if studioClock {add("My time: ",Date().formatted(.dateTime.hour().minute()),12)}
+  let list=customStatuses
+  if !list.isEmpty {
+   let elapsed=max(0,Int(Date().timeIntervalSince(studioOrigin)))
+   add("Status: ",list[studioSeconds>0 ? elapsed/studioSeconds % list.count : 0],12)
+  }
+  if discord.sharing,let current=discord.media {add(current.label+": ",current.text,10)}
+  add("",reply,18)
+  var room=144-max(0,rows.count-1)-rows.reduce(0){$0+$1.0.utf16.count+$1.2}
+  for index in ([rows.count-1]+Array(rows.indices)) where rows.indices.contains(index) {
+   let count=max(0,min(room,rows[index].1.utf16.count-rows[index].2));rows[index].2+=count;room-=count
+  }
+  func clip(_ text:String,_ limit:Int)->String {
+   guard text.utf16.count>limit else{return text}
+   var out="",used=0
+   for c in text {let n=String(c).utf16.count;if used+n>=limit {break};out.append(c);used+=n}
+   return out+"…"
+  }
+  return rows.map{$0.0+clip($0.1,$0.2)}.joined(separator:"\n")
+ }
+ private var chatboxStudio:some View {
+  DisclosureGroup("Chatbox Studio") {
+   VStack(alignment:.leading,spacing:10) {
+    Text("Custom statuses, one per line").font(.caption)
+    TextEditor(text:$studioStatuses).frame(minHeight:90).accessibilityLabel("Custom statuses")
+     .onChange(of:studioStatuses){_,value in if value.count>1451{studioStatuses=String(value.prefix(1451))};studioOrigin=Date()}
+    Picker("Rotate status",selection:$studioSeconds) {
+     Text("Pin first").tag(0)
+     ForEach([10,20,30,60],id:\.self){seconds in Text("\(seconds) seconds").tag(seconds)}
+    }.onChange(of:studioSeconds){_,_ in studioOrigin=Date()}
+    Toggle("Show My time",isOn:$studioClock)
+    if discord.linked {
+     Toggle("Share Discord media",isOn:Binding(get:{discord.sharing},set:{discord.setSharing($0)}))
+     Button("Unlink Discord",role:.destructive){Task{await discord.unlink()}}
+    }else{
+     Button("Connect Discord"){Task{await discord.connect{_ = openURL($0)}}}.disabled(discord.busy)
+    }
+    if !discord.detail.isEmpty {Text(discord.detail).font(.caption).foregroundStyle(.secondary)}
+   }
+  }
  }
  private func quickGrid(_ isMood: Bool, extra: Bool = false) -> some View {
   LazyVGrid(columns:[GridItem(.adaptive(minimum:87),spacing:7)],spacing:7) {
@@ -176,6 +224,7 @@ struct ContentView: View {
    Text("Quick replies").font(.caption.bold());quickGrid(false)
    Text("How I’m doing").font(.caption.bold());quickGrid(true)
    DisclosureGroup("More statuses") { quickGrid(true,extra:true).padding(.top,7) }
+   chatboxStudio
    Button("Stop mood status"){stopMood()}.disabled(activeMood==nil)
    if let id=activeMood,let tile=quickTiles.first(where:{$0.id==id}) { Text("Mood status on: " + tile.payload).font(.caption) }
    if !quickFeedback.isEmpty { Text(quickFeedback).font(.caption).foregroundStyle(.secondary) }
@@ -227,7 +276,7 @@ struct ContentView: View {
   last = Date()
   let c = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue:p)!, using: .udp)
   connection?.cancel(); connection = c
-  let payload = mood.map { layered($0.payload,text) } ?? text
+  let payload = mood.map { composeChatbox($0.payload,text) } ?? text
   if mood != nil { replyText=text;replyUntil=Date().addingTimeInterval(8.5) }
   let data = osc("/chatbox/input") + osc(",sTF") + osc(payload)
   c.start(queue: .global())
@@ -298,6 +347,7 @@ struct ContentView: View {
   }.preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil).tint(emerald).onDisappear { discovery.stop() }
   .onReceive(moodTick){ _ in refreshMood() }
   .onChange(of:scenePhase){_,phase in
+   if phase != .active { discord.pause() }
    if phase == .background && activeMood != nil { quickFeedback="Mood refresh paused while VelaVoice is in the background." }
    if phase == .active && activeMood != nil { quickFeedback="Mood refresh resumed.";refreshMood() }
   }
