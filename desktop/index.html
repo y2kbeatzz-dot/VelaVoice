@@ -46,7 +46,8 @@
   <label for="qb-seconds">Rotate status</label><select id="qb-seconds"><option value="0">Pin first status</option><option value="10">Every 10 seconds</option><option value="20">Every 20 seconds</option><option value="30">Every 30 seconds</option><option value="60">Every minute</option></select>
   <p><label><input id="qb-clock" type="checkbox" style="width:auto;min-height:auto"> Show My time</label></p>
   <p><label><input id="qb-media" type="checkbox" style="width:auto;min-height:auto"> Share Discord media activity in VRChat</label></p>
-  <p class="muted">Only Listening and Watching are shared. Discord bot setup is required; games are never forwarded.</p>
+  <p class="muted">Connect on Discord’s site once. Only Listening or Watching can be shared here; games are ignored.</p>
+  <div class="actions"><button id="qb-link-discord" type="button">Connect Discord</button><button id="qb-unlink-discord" type="button" hidden>Unlink Discord</button></div>
   <div class="actions"><button id="qb-studio-save" type="button">Save studio settings</button><button id="qb-studio-start" type="button">Start chatbox</button></div>
   <p id="qb-studio-feedback" class="muted" role="status"></p>
  </details>
