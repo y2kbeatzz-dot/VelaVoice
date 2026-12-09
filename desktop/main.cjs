@@ -1,4 +1,4 @@
-const {app,BrowserWindow,ipcMain}=require('electron');const dgram=require('node:dgram');const path=require('node:path');const net=require('node:net');
+const {app,BrowserWindow,ipcMain,safeStorage,shell}=require('electron');const dgram=require('node:dgram');const path=require('node:path');const net=require('node:net');
 function oscString(s){const b=Buffer.from(s+'\0');return Buffer.concat([b,Buffer.alloc((4-b.length%4)%4)])}
 function packet(s){return Buffer.concat([oscString('/chatbox/input'),oscString(',sTF'),oscString(s)])}
 let last=0;
@@ -14,11 +14,14 @@ ipcMain.handle('discover', async()=> {
  try{await new Promise(resolve=>setTimeout(resolve,4500));return [...found.values()];}finally{browser.stop();bonjour.destroy();}
 });
 
-const {createFeed}=require('./discord-media.cjs');
-let feed;
-ipcMain.handle('media',()=>{
-  if(!feed)feed=createFeed({token:process.env.VELA_DISCORD_BOT_TOKEN,userId:process.env.VELA_DISCORD_USER_ID,guildId:process.env.VELA_DISCORD_SERVER_ID});
-  feed.start();return feed.get();
-});
-ipcMain.handle('stop-media',()=>{feed?.close();feed=undefined});
-app.on('before-quit',()=>feed?.close());
+const {managedDiscord}=require('./managed-discord.cjs');
+let origin=process.env.VELA_DISCORD_RELAY_ORIGIN;
+if(!origin)try{origin=require('./discord-relay-config.json').origin}catch{}
+const discord=managedDiscord({origin,app,safeStorage,shell});
+ipcMain.handle('media',()=>discord.media());
+ipcMain.handle('stop-media',()=>{});
+ipcMain.handle('discord-state',()=>discord.state());
+ipcMain.handle('discord-begin',()=>discord.begin());
+ipcMain.handle('discord-finish',()=>discord.finish());
+ipcMain.handle('discord-unlink',()=>discord.unlink());
+ipcMain.handle('discord-cancel',()=>discord.cancel());
