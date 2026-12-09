@@ -30,7 +30,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle -p mobile/android assembleQuestDebug assemblePhoneDebug
+      - name: Build Android and Quest
+        env:
+          VELA_RELAY_ORIGIN: ${{ vars.VELA_DISCORD_RELAY_ORIGIN }}
+        run: gradle -p mobile/android "-PdiscordRelayOrigin=$VELA_RELAY_ORIGIN" assembleQuestDebug assemblePhoneDebug
       - run: |
           set -euo pipefail
           aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
@@ -40,3 +43,71 @@ jobs:
           grep 'android:defaultHeight' quest.txt
           "$aapt" dump xmltree mobile/android/app/build/outputs/apk/phone/debug/app-phone-debug.apk AndroidManifest.xml > phone.txt
           if grep -q 'android:defaultWidth' phone.txt; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VelaVoice-Discord-Quest-development
+          path: mobile/android/app/build/outputs/apk/quest/debug/app-quest-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VelaVoice-Discord-Android-development
+          path: mobile/android/app/build/outputs/apk/phone/debug/app-phone-debug.apk
+          if-no-files-found: error
+
+  desktop:
+    needs: relay
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Set the relay address
+        env:
+          VELA_RELAY_ORIGIN: ${{ vars.VELA_DISCORD_RELAY_ORIGIN }}
+        run: node -e 'require("node:fs").writeFileSync("discord-relay-config.json",JSON.stringify({origin:process.env.VELA_RELAY_ORIGIN||""}))'
+      - run: npm pkg set version=2.1.0-beta.5
+      - run: npm install
+      - run: npm run dist -- --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VelaVoice-Discord-${{ matrix.os }}-development
+          path: |
+            desktop/out/*.exe
+            desktop/out/*.dmg
+            desktop/out/*.AppImage
+          if-no-files-found: error
+  iphone:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and package unsigned iPhone candidate
+        env:
+          VELA_RELAY_ORIGIN: ${{ vars.VELA_DISCORD_RELAY_ORIGIN }}
+        run: |
+          set -euo pipefail
+          mkdir -p Payload/VelaVoice.app
+          sdk=$(xcrun --sdk iphoneos --show-sdk-path)
+          xcrun --sdk iphoneos swiftc -swift-version 5 -parse-as-library -target arm64-apple-ios17.0 -sdk "$sdk" mobile/apple/VelaVoice.swift mobile/apple/DiscordLink.swift -o Payload/VelaVoice.app/VelaVoice
+          cp mobile/apple/Info.plist Payload/VelaVoice.app/Info.plist
+          if [[ -n "$VELA_RELAY_ORIGIN" ]]; then /usr/libexec/PlistBuddy -c "Add :VelaDiscordRelayOrigin string $VELA_RELAY_ORIGIN" Payload/VelaVoice.app/Info.plist; fi
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 10" Payload/VelaVoice.app/Info.plist
+          node desktop/generate-icons.cjs ios Payload/VelaVoice.app
+          chmod +x Payload/VelaVoice.app/VelaVoice
+          plutil -lint Payload/VelaVoice.app/Info.plist
+          zip -qr VelaVoice-iPhone-Discord-development-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VelaVoice-Discord-iPhone-development
+          path: VelaVoice-iPhone-Discord-development-unsigned.ipa
+          if-no-files-found: error
